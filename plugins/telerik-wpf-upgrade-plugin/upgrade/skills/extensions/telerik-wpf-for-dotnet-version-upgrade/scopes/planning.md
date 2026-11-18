@@ -21,11 +21,19 @@ and do not migrate part of the references in the meantime.
 
 State plainly, as a prominent, early item in the plan — not left implicit or
 folded into a later task:
-- Current Telerik version, the chosen target version, and why a change is
-  required (if it is).
+- Current Telerik version, the exact target version (or clearly provisional
+  candidate), and why a change is required (if it is).
 - That breaking changes are possible at the new version.
-- That the feed serving the chosen version was already confirmed in
-  assessment (Step 4 there).
+- The recorded `feedStatus` and its actual evidence. Never claim the feed
+  was confirmed when assessment recorded `unverified`.
+
+If assessment lacked shell/network tools or an exact build, keep the plan's
+candidate provisional and make package mapping, exact-version resolution,
+and feed validation the host's first shell/network-capable preflight,
+before any project edits (including SDK conversion). Planning may finish
+with that prerequisite. Do not invent credentials or treat missing
+capability as an unavailable package. Only finalize the version after the
+exact mapped package set is `available` for the resulting flavor and TFM.
 
 On B2 a version change is near-certain — treat it accordingly rather than as
 a late surprise during execution.
@@ -45,14 +53,16 @@ a late surprise during execution.
 - **Unexpected direct assembly references found**: not a legitimate end
   state on modern .NET — add the same mandatory migration tasks described
   under *Mandatory NuGet Migration* below. There is no upgrade option and no
-  consent gate here either; this is the rare case where B1 needs the exact
-  work B2 always needs.
+  consent gate for control-reference migration here either; this is the
+  rare case where B1 needs the exact work B2 always needs. Licensing consent
+  is handled separately below.
 
 ## Mandatory NuGet Migration (B2 Always; B1 When Assembly References Are Found)
 
-There is **no upgrade option** on either path when assembly references are
-present — do not present a choice, do not add a consent-gate task, and do
-not invoke `telerik-wpf-reference-retargeting` — that skill's "stay on
+There is **no delivery-method upgrade option** on either path when assembly
+references are present — do not present control-reference migration as a
+choice or add a consent gate for it. Licensing consent is separate (item 4).
+Do not invoke `telerik-wpf-reference-retargeting` — that skill's "stay on
 assembly references" outcome has no home in this extension. Migrating to
 NuGet is a required part of reaching a working modern .NET project, exactly
 like any other mandatory step the host scenario performs — not a
@@ -71,26 +81,32 @@ made:
 Do not repeat this at every later task or in execution reporting — say it
 once, here.
 
-**Tasks added, all mandatory** (feed into the host's own task list at the
-appropriate points; none is conditional on customer choice):
-1. Confirm feed availability for the chosen version (already resolved in
-   assessment; execute setup here if not yet configured) —
-   `telerik-wpf-nuget-feed-setup`.
-2. Resolve the minimal package set for the project's flavor and the
+**Required plan contributions** (feed into the host's own task list at the
+appropriate points; the licensing action in item 4 is conditional):
+1. Resolve the minimal package set for the candidate version, flavor and the
    resulting TFM — `telerik-wpf-assembly-mapping`, following
    `telerik-wpf-dependency-management`'s package-selection policy
    (map-driven minimal set by default; the flavor-matching `AllControls`
    only under its own criteria — do not override that policy here). On B2
    this includes the .NET Framework-only replacements of the mapping
    skill's Step 2.
+2. Verify the exact mapped IDs, versions, and target assets on the required
+   sources — `telerik-wpf-nuget-feed-setup`. Reuse assessment evidence only
+   if it covers this package set/version/flavor/TFM. If `unverified`, run
+   the capable preflight before edits; confirmed failures follow the
+   fallback policy in Assessment, not an assumed credential requirement.
 3. Replace `packages.config`/assembly references with `PackageReference` —
    `telerik-wpf-reference-migration` (this also removes the superseded
    assembly references and `packages.config` entries).
-4. Transition licensing to the NuGet-based mechanism —
-   `telerik-wpf-license-nuget-migration`. If an existing Script Key /
-   `EvidenceAttribute` is present, this task removes the Telerik UI for WPF
-   line; do not leave it in place alongside the new `Telerik.Licensing`
-   dependency.
+4. Resolve application licensing by target release and current mechanism,
+   using **Licensing Decision** in `scopes/execution.md`. Pre-Q1-2025
+   targets need no application activation. For Q1 2025+ targets, plan setup
+   for missing activation, verification for existing NuGet activation, or
+   an approved script-key migration. Recommend the latter and record
+   explicit consent with the plan; mandatory control-reference migration
+   is not itself licensing consent. A declined migration may keep a
+   supported script key, and add-in/plugin hosts retain their required
+   hybrid registration. Do not require unconditional license-key removal.
 5. **NoXaml with copied theme XAML (B2)**: replace the copied files with
    the ones from the `Themes.Implicit\NET` folder of the target version, from
    a folder the user supplies — `telerik-wpf-xaml-flavor` Step 4. On B1 with
@@ -110,7 +126,7 @@ the flavor is mixed, **stop and report** — include the Toolbox and
 design-time-support consequence of not completing it. Do not fall back to
 leaving assembly references in place, and do not partially migrate (e.g.
 migrating some packages but not others, or switching delivery method
-without transitioning licensing). A blocked migration is a reportable
+without resolving applicable licensing). A blocked migration is a reportable
 failure for the user to resolve (e.g. supply Telerik NuGet server
 credentials, confirm how to handle an unmapped assembly, decide on the EF 6
 code migration, or pick the flavor to converge on) — it is not a reason to

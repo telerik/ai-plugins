@@ -69,7 +69,11 @@ in both situations, never assume a bump is or isn't needed. For
 that means a release that ships the .NET 8 distribution (2024 Q4 or later).
 Resolve NuGet feed availability for the candidate version **before** finalizing it (see
 `assessment.md`) — on B2 this gates the entire migration, since it cannot
-proceed without a feed that serves the required version.
+proceed without a feed that serves the required version. A worker without
+shell/network capability records `feedStatus: unverified` and hands pending
+checks to the host's capable pre-edit preflight; that is not proof of an
+unavailable feed. Planning may retain a provisional candidate, but project
+edits require exact package/version/flavor/TFM evidence.
 
 **The flavor is always preserved**: a Xaml project stays Xaml and a NoXaml
 project stays NoXaml, on both paths (`telerik-wpf-xaml-flavor`). A mixed
@@ -91,8 +95,10 @@ partially, until the user decides which flavor to converge on.
   target version, from a folder the user supplies — per
   `telerik-wpf-xaml-flavor` Step 4. Never guess the path and never hand-edit
   theme XAML.
-- **Licensing**: moves to the transitive `Telerik.Licensing` dependency; the
-  Telerik UI for WPF `EvidenceAttribute` line is removed.
+- **Licensing**: follows the resolved target release and detected mechanism
+  per **Licensing Decision** in `scopes/execution.md`. Pre-Q1-2025 targets
+  need no application activation; script-key migration requires consent,
+  and add-in/plugin hosts retain required hybrid registration.
 
 **Telerik presence is this extension's own responsibility to detect** — the
 host's traits (`.NET`, `WPF`) only say the repository is a .NET WPF
@@ -103,14 +109,16 @@ nothing and must not re-inspect the project themselves.
 
 This body is what the `IntegrityReview` scope receives. When reviewing the
 resulting change, confirm that:
-- the Telerik version referenced supports the new target TFM, and the feed
-  serving it was resolved before the version was finalized;
+- the Telerik version referenced supports the new target TFM, and exact
+  package/version/flavor/TFM feed availability was verified before project edits;
 - every Telerik `<Reference>`/`HintPath` and `packages.config` entry is
   gone, on **either** path — migration to NuGet is unconditional whenever
   assembly references are found, so no such entry should survive under any
-  circumstance, including customer preference; licensing uses transitive
-  `Telerik.Licensing`, and any prior Telerik UI for WPF `EvidenceAttribute`
-  line was removed, not left in place;
+  circumstance, including customer preference; application licensing
+  follows the resolved target release and **Licensing Decision** in
+  `scopes/execution.md`: pre-Q1-2025 targets need no activation, Q1 2025+
+  targets have verified activation, script-key migration has explicit
+  consent, and host-required hybrid registration is preserved;
 - every added Telerik UI package shares one version;
 - the Xaml/NoXaml flavor is unchanged — no package of the other flavor was
   added;

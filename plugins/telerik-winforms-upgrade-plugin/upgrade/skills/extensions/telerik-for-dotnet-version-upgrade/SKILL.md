@@ -62,7 +62,11 @@ the *resulting* TFM — verify against `telerik-winforms-dependency-management`
 in both situations, never assume a bump is or isn't needed. Resolve NuGet
 feed availability for the candidate version **before** finalizing it (see
 `assessment.md`) — on B2 this gates the entire migration, since it cannot
-proceed without a feed that serves the required version.
+proceed without a feed that serves the required version. A worker without
+shell/network capability records `feedStatus: unverified` and hands pending
+checks to the host's capable pre-edit preflight; that is not proof of an
+unavailable feed. Planning may retain a provisional candidate, but project
+edits require exact package/version/TFM evidence.
 
 **Telerik presence is this extension's own responsibility to detect** — the
 host's traits (`.NET`, `WinForms`) only say the repository is a .NET WinForms
@@ -73,14 +77,16 @@ nothing and must not re-inspect the project themselves.
 
 This body is what the `IntegrityReview` scope receives. When reviewing the
 resulting change, confirm that:
-- the Telerik version referenced supports the new target TFM, and the feed
-  serving it was resolved before the version was finalized;
+- the Telerik version referenced supports the new target TFM, and exact
+  package/version/TFM feed availability was verified before project edits;
 - every Telerik `<Reference>`/`HintPath` and `packages.config` entry is
   gone, on **either** path — migration to NuGet is unconditional whenever
   assembly references are found, so no such entry should survive under any
-  circumstance, including customer preference; licensing uses transitive
-  `Telerik.Licensing`, and any prior `EvidenceAttribute` was removed, not
-  left in place;
+  circumstance, including customer preference; application licensing
+  follows the resolved target release and **Licensing Decision** in
+  `scopes/execution.md`: pre-Q1-2025 targets need no activation, Q1 2025+
+  targets have verified activation, script-key migration has explicit
+  consent, and host-required hybrid registration is preserved;
 - every added Telerik package shares one version;
 - this extension's work landed inside the host's own stages — not as a
   separate, competing flow;

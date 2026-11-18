@@ -71,22 +71,31 @@ TFM, stop and report; do not guess a version number.
 
 ## Step 4: Resolve Feed Availability for the Chosen Version
 
-Before finalizing the candidate version from Step 3, confirm the feed that
-would serve it is actually usable — load `telerik-winforms-nuget-feed-setup`:
+Before finalizing the candidate version from Step 3, resolve the minimal
+package IDs for that candidate with `telerik-winforms-assembly-mapping`,
+then load `telerik-winforms-nuget-feed-setup` to verify those exact IDs and
+versions against the resulting TFM. Mapping and feed checks are read-only;
+do not install packages or edit project files during assessment.
 
 - Version `2026.3.812` or later → NuGet.org, normally already available.
 - Version before `2026.3.812` → the Telerik NuGet server is required;
   confirm it actually resolves the specific package(s) needed, not just that
   a source is registered.
 
-If the candidate version's feed can't be resolved (unreachable, failing
-auth, and no fix available now), treat that version as **not obtainable**
-and re-check Step 3 for a higher obtainable version that still meets the TFM
-requirement. If none exists, this is a blocker — record it plainly.
+**Respect the assessment worker's capabilities.** If shell/network tools or
+an exact build number are unavailable, record `feedStatus: unverified`,
+the reason, and the pending package/version checks. Keep the candidate
+provisional and hand the checks to a shell/network-capable worker in the
+host's pre-edit preflight. Do not mark the feed unavailable, require new
+credentials, select a higher version, or fail assessment solely because this
+worker cannot verify it. Planning may proceed with that explicit prerequisite.
 
-**On B2**, this check is doubly load-bearing: the whole migration is
-blocked, not just deferred, if no obtainable version can be served. Surface
-that now rather than letting it appear only during execution.
+Only a completed check can establish `auth-required`, `unreachable`, or
+`not-found`. If the candidate is confirmed not obtainable and cannot be
+made available now, re-check Step 3 for a higher obtainable compatible
+version. If none exists, record the confirmed blocker and its evidence.
+On B2, no project edits may begin until preflight records `available` for
+the exact package set; an unverified prerequisite is not a confirmed failure.
 
 ## Step 5: Record for Planning
 
@@ -97,8 +106,12 @@ that now rather than letting it appear only during execution.
 - **Current version**: {version or "unknown"}
 - **Resulting target TFM**: {tfm, including OS-specific suffix if any}
 - **Supports target TFM**: Yes / No (minimum compatible version: {version})
-- **Chosen version**: {current, unchanged / lowest obtainable version that supports the target TFM}
-- **Feed required for chosen version**: NuGet.org / Telerik NuGet server — resolved: {Yes/No}
+- **Chosen version**: {exact verified version, or provisional candidate/release family}
+- **Package requirements**: {mapped IDs and exact versions, or pending mapping/build resolution}
+- **Feed required for chosen version**: NuGet.org / Telerik NuGet server
+- **feedStatus**: available / unverified / auth-required / unreachable / not-found
+- **Feed evidence**: {checked IDs, versions, source, command/request and result; or why unverified}
+- **Pending validation**: {checks for the host's shell/network-capable pre-edit preflight, or none}
 - **Assembly references present**: {list, or "none"}
 - **Migration to NuGet**: mandatory if assembly references are present — on
   either B1 or B2 — not a decision point

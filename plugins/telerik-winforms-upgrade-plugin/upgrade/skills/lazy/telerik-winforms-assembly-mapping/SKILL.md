@@ -51,8 +51,10 @@ already pulled in by another package already selected before adding it.
 
 ## Step 3: Resolve Package Naming for the Version
 
-Package IDs depend on the Telerik version being targeted (the version stays
-the same as detected — this scenario does not change it):
+Package IDs depend on the calling scenario's candidate target version. For
+`telerik-winforms-assembly-to-nuget`, that is the unchanged detected version;
+inside a .NET or Telerik version upgrade, use the candidate target version,
+not the old assembly version:
 - **Version `2026.3.812` or later**: use the `Telerik.UI.for.WinForms.*` ids
   as listed in the mapping.
 - **Version before `2026.3.812`**: drop the `Telerik.` prefix from every
@@ -68,10 +70,13 @@ version-compatibility reference.
 
 ## Step 4: Keep the Version Consistent
 
-Every package added to a project must use the **same** Telerik version — the
-one already detected for that project. This scenario does not change
-versions; a version mismatch across packages is a defect to flag, not
-something to resolve by picking one.
+Every UI package added to a project must use the **same** Telerik version
+chosen by the calling scenario. Keep the detected version only for a
+reference-only migration. A version mismatch across UI packages is a defect
+to flag, not something to resolve by picking one. Pass candidate IDs,
+versions, and unresolved dependencies to the calling scenario's feed
+preflight; this mapping does not prove availability, and an unresolved
+release family remains provisional, not verified.
 
 ## Step 5: Output
 

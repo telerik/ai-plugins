@@ -23,17 +23,21 @@ theme XAML, refresh it from the new version's `Themes.Implicit` folder per
 
 ## Mandatory NuGet Migration (B2 Always; B1 When Assembly References Are Found)
 
-Run, in order, unconditionally — do not ask, and do not branch on customer
-preference:
+Control-reference migration is mandatory, but application licensing follows
+the decision below rather than an unconditional script-key conversion.
 
-`telerik-wpf-nuget-feed-setup` (confirm/finish feed setup for the version
-chosen in assessment) → `telerik-wpf-assembly-mapping` (minimal package set
-for the project's flavor and resulting TFM, including the .NET
-Framework-only replacements on B2) → `telerik-wpf-reference-migration`
+Before any project edits, resolve the candidate's minimal package set with
+`telerik-wpf-assembly-mapping`, including B2 replacements and the detected
+flavor, then verify its exact IDs, versions, and target assets with
+`telerik-wpf-nuget-feed-setup`. If assessment recorded
+`feedStatus: unverified`, a shell/network-capable worker must complete that
+preflight. Do not infer failed authentication from missing capability;
+return pending checks to the host if this worker cannot run them.
+Proceed only with `feedStatus: available`, in this order:
+
+`telerik-wpf-reference-migration`
 (removes assembly references and `packages.config` entries, adds
-`PackageReference`) → `telerik-wpf-license-nuget-migration` (transitions to
-`Telerik.Licensing`; removes the Telerik UI for WPF `EvidenceAttribute` line
-rather than leaving it alongside the new mechanism) → on B2, for NoXaml
+`PackageReference`) → the applicable **Licensing Decision** → on B2, for NoXaml
 projects with copied theme XAML, replace it from the `Themes.Implicit\NET`
 folder the user supplies (`telerik-wpf-xaml-flavor` Step 4) →
 `telerik-wpf-migration-verification`.
@@ -48,8 +52,46 @@ won't resolve — **stop and report**, including the Toolbox and
 design-time-support consequence (no Telerik Toolbox items or design-time
 support in Visual Studio) of not completing the migration. Do not leave the
 project on assembly references and do not leave it partially migrated (mixed
-delivery method, mixed flavor, or NuGet packages without the licensing
-transition).
+delivery method, mixed flavor, or NuGet packages without resolving
+applicable licensing).
+
+## Licensing Decision (Both Paths)
+
+Decide from the **resolved target Telerik version**, not just the old
+project's `licenseRequired` result. Record the planned action and any
+required consent before edits, using `telerik-wpf-license-detection` for
+the existing artifacts/host shape; re-evaluate after target references are
+in place.
+
+- **Before Q1 2025 (`2025.1.x`)**: application activation is
+  `not-applicable`. Do not add `Telerik.Licensing`, require an application
+  key, or invoke script-key migration just because control references move
+  to NuGet. The Telerik MCP server's own license prerequisite is separate
+  and still applies when its tools are used.
+- **Q1 2025+ with `none` or incomplete activation**: use
+  `telerik-wpf-license-key-setup`; use license diagnostics for invalid
+  activation. Do not invoke the script-key migration skill without a script
+  key. Confirm the target packages' actual licensing dependency rather than
+  assuming every historical NuGet package includes it.
+- **Q1 2025+ with `script-key`**: recommend
+  `telerik-wpf-license-nuget-migration`, and invoke it only after explicit
+  consent is recorded. If consent is missing, return the decision to the
+  host; do not infer consent from mandatory control-reference migration.
+  If declined, preserve the supported script-key mechanism and verify it
+  for the target rather than silently deleting it.
+- **Q1 2025+ with `nuget-file` or `nuget-envvar`**: verify using
+  `telerik-wpf-license-verification`; do not re-run script-key migration.
+- **Add-in/plugin hosts, including `hybrid-manual-registration`**: follow
+  `telerik-wpf-license-plugin-hosts` and preserve the required
+  `EvidenceAttribute` and manual `Register()` call.
+- **Class libraries**: include consuming applications in the applicable
+  setup and activation verification, per `telerik-wpf-license-key-setup`.
+
+Remove this product's obsolete `EvidenceAttribute` only as part of an
+approved migration that no longer needs it; preserve other products' keys
+and host-required registration. For Q1 2025+ targets, verify application
+activation with the target packages. Package presence or the MCP preflight
+alone does not prove activation.
 
 ## Either Path
 
