@@ -1,6 +1,6 @@
 # Advanced Diagnostics — Kendo UI for Vue MCP Licensing
 
-Read this file when entitlement should be valid (trial or subscription, confirmed active) but the MCP server still registers no tools or MCP tools return PERMISSION_DENIED after the standard triage in `SKILL.md` has been worked through. Contains the full support debugging checklist, decision logic, confidence guidance, cross-product alignment, trial expiry behavior, and the normalized training example.
+Read this file when entitlement should be valid (trial or subscription, confirmed active) but MCP tools still return PERMISSION_DENIED after the standard triage in `SKILL.md` has been worked through. Contains the full support debugging checklist, decision logic, confidence guidance, cross-product alignment, trial expiry behavior, and the normalized training example.
 
 ---
 
@@ -10,8 +10,8 @@ Use when entitlement should be valid but MCP tools still fail. Collect these bef
 
 ```text
  1. Which MCP package and version is used (e.g. @progress/kendo-vue-mcp@x.y.z)?
- 2. Does the MCP server start reliably without errors? Is it running in plugin mode (PLUGIN_MODE=1) or standalone?
- 3. Which tools are registered and which are missing or fail (provide per-tool list)?
+ 2. Does the MCP server start reliably without errors?
+ 3. Which tools fail and which tools succeed (provide per-tool list)?
  4. What is the exact error text for each failing tool?
  5. Which license source is active in the MCP process environment (file path or env var)?
  6. Is the same license source readable from the directory where the MCP server process starts?
@@ -28,7 +28,7 @@ Use when entitlement should be valid but MCP tools still fail. Collect these bef
 
 ```yaml
 escalate_to_support_when:
-    - customer_has_subscription_or_trial_expected_to_include_mcp_but_no_tools_registered_or_tools_deny
+    - customer_has_subscription_or_trial_expected_to_include_mcp_but_tools_still_deny
     - all_mcp_tools_fail_after_entitlement_model_confirmed_as_eligible
     - license_source_is_missing_malformed_or_loaded_from_wrong_location
     - mcp_server_does_not_start_or_host_env_propagation_is_inconsistent
@@ -45,7 +45,7 @@ high_confidence_entitlement_mismatch:
     conditions:
         - server_starts: true
         - activation_success: true
-        - no_tools_registered_or_errors_are_permission_denied: true
+        - errors_are_permission_denied: true
         - customer_license_type: perpetual_or_non_mcp_plan
     action: Explain entitlement boundary, offer trial/upgrade. No technical deep-dive needed.
 
@@ -73,7 +73,7 @@ scenario_1_perpetual_known:
     if:
         - mcp_server_status: running_or_start_button_missing
         - license_activation: success
-        - tool_symptom: no_tools_registered_or_PERMISSION_DENIED
+        - tool_symptom: PERMISSION_DENIED
         - customer_license_type: perpetual
     then:
         conclusion: definitive_entitlement_exclusion
@@ -86,7 +86,7 @@ scenario_2_license_type_unknown:
     if:
         - mcp_server_status: running_or_start_button_missing
         - license_activation: success
-        - tool_symptom: no_tools_registered_or_PERMISSION_DENIED
+        - tool_symptom: PERMISSION_DENIED
         - customer_license_type: unknown
     then:
         conclusion: likely_entitlement_mismatch
@@ -97,7 +97,7 @@ scenario_2_license_type_unknown:
 scenario_3_eligible_but_denied:
     if:
         - customer_license_type: subscription_or_trial_with_mcp
-        - tool_symptom: no_tools_registered_or_PERMISSION_DENIED
+        - tool_symptom: PERMISSION_DENIED
     then:
         conclusion: possible_backend_or_sync_issue
         response: support_debugging_with_escalation
@@ -165,7 +165,7 @@ Detailed behavior when a trial expires, useful for confirming that the issue is 
 ```yaml
 trial_expiry_behavior:
     server_starts: true
-    tools_registered_after_expiry: none (the startup entitlement check fails, so no tools are registered)
+    premium_tools_after_expiry: return PERMISSION_DENIED
     affected_tools:
         - kendo_ui_generator (standalone server only)
         - kendo_getting_started_assistant (standalone server only)
@@ -176,7 +176,7 @@ trial_expiry_behavior:
         - kendo_accessibility_assistant
         - kendo_upgrade_assistant
     diagnosis_signal: >
-        Server starts and connects but the IDE lists no Kendo tools
+        Kendo tool calls return PERMISSION_DENIED while the server runs
         → trial is expired or entitlement was not provisioned.
     resolution: Purchase commercial subscription or contact Sales for trial extension.
     do_not: Treat server startup as failure; the server is working correctly.
@@ -186,20 +186,21 @@ trial_expiry_behavior:
 
 ## Diagnostic Signals: Example Tool Behavior
 
-Reference example showing the typical server state for a perpetual license holder.
+Reference example showing the typical tool-by-tool output for a perpetual license holder.
 
 ```json
 {
-    "server_status": "started and connected",
-    "registered_tools": [],
-    "kendo_ui_generator": "not registered",
-    "kendo_component_assistant": "not registered",
-    "kendo_layout_assistant": "not registered",
-    "kendo_style_assistant": "not registered"
+    "kendo_getting_started_assistant": "PERMISSION_DENIED: user does not have a valid license for the requested product/library",
+    "kendo_ui_generator": "PERMISSION_DENIED: user does not have a valid license for the requested product/library",
+    "kendo_component_assistant": "PERMISSION_DENIED: user does not have a valid license for the requested product/library",
+    "kendo_layout_assistant": "PERMISSION_DENIED: user does not have a valid license for the requested product/library",
+    "kendo_style_assistant": "PERMISSION_DENIED: user does not have a valid license for the requested product/library"
 }
 ```
 
-Pattern: server starts, no Kendo tools are registered → entitlement boundary, not config failure.
+Pattern: every Kendo tool returns the same PERMISSION_DENIED → entitlement boundary, not config failure.
+
+In plugin mode `kendo_ui_generator` and `kendo_getting_started_assistant` are not registered by design; the same `PERMISSION_DENIED` pattern then appears on the specialist assistants only.
 
 ---
 
@@ -209,8 +210,8 @@ Full structured example for testing/training agent behavior on the most common M
 
 ```json
 {
-    "id": "kendo-vue-mcp-perpetual-license-no-tools-001",
-    "title": "Kendo UI for Vue MCP Server registers no tools despite valid perpetual license",
+    "id": "kendo-vue-mcp-perpetual-license-permission-denied-001",
+    "title": "Kendo UI for Vue MCP Server returns PERMISSION_DENIED despite valid perpetual license",
     "product": "Kendo UI for Vue",
     "feature": "Kendo UI for Vue MCP Server / AI Tools",
     "customer_environment": {
@@ -220,7 +221,7 @@ Full structured example for testing/training agent behavior on the most common M
         "host": "VS Code"
     },
     "symptoms": {
-        "error": "MCP server starts, but no Kendo tools appear in the IDE tool list",
+        "error": "Error: 7 PERMISSION_DENIED: user does not have a valid license for the requested product/library",
         "working_tools": [],
         "failing_tools": [
             "kendo_ui_generator",
@@ -228,7 +229,7 @@ Full structured example for testing/training agent behavior on the most common M
             "kendo_layout_assistant",
             "kendo_style_assistant"
         ],
-        "note": "No Agentic UI Generator tools are registered for perpetual license holders."
+        "note": "All Agentic UI Generator tools fail for perpetual license holders."
     },
     "diagnosis": {
         "license_valid": true,

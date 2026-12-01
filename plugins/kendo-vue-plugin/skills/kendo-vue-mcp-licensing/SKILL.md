@@ -1,13 +1,13 @@
 ---
 name: kendo-vue-mcp-licensing
-description: "Diagnose and resolve MCP server entitlement failures for @progress/kendo-vue-mcp. Use when the MCP server starts but no Kendo tools are listed, when MCP tool calls return PERMISSION_DENIED, when premium MCP tools do not appear in the IDE, when kendo_ui_generator or kendo_getting_started_assistant is missing (expected in plugin mode), or when the developer asks whether their license type supports MCP AI tools. Do NOT use for watermarks, banners, or TKL activation codes (route to kendo-vue-product-licensing). Do NOT use for first-time install (route to kendo-vue-getting-started). Scoped to Kendo UI for Vue. Trigger on 'PERMISSION_DENIED from #kendo_component_assistant', 'MCP server starts but no Kendo tools', 'perpetual license, can I use the Agentic UI Generator', 'kendo_ui_generator missing', 'MCP server not showing tools in VS Code', 'TELERIK_LICENSE env var for MCP', 'kendo-vue-mcp PERMISSION_DENIED', 'trial expired and MCP tools disappeared'."
+description: "Diagnose and resolve MCP server entitlement failures for @progress/kendo-vue-mcp. Use when MCP tool calls return PERMISSION_DENIED despite a working server, when premium MCP tools do not appear in the IDE, when kendo_ui_generator or kendo_getting_started_assistant is missing (expected in plugin mode), or when the developer asks whether their license type supports MCP AI tools. Do NOT use for watermarks, banners, or TKL activation codes (route to kendo-vue-product-licensing). Do NOT use for first-time install (route to kendo-vue-getting-started). Scoped to Kendo UI for Vue. Trigger on 'PERMISSION_DENIED from #kendo_component_assistant', 'MCP tools fail but server starts', 'perpetual license, can I use the Agentic UI Generator', 'kendo_ui_generator missing', 'MCP server not showing tools in VS Code', 'TELERIK_LICENSE env var for MCP', 'kendo-vue-mcp PERMISSION_DENIED', 'trial expired and MCP tools say permission denied'."
 ---
 
 # Kendo MCP Licensing — Kendo UI for Vue
 
 ## Purpose
 
-This skill diagnoses and resolves **MCP server entitlement failures** for `@progress/kendo-vue-mcp`. It is the right skill when the server starts but registers no Kendo tools, when MCP tool calls return `PERMISSION_DENIED`, when MCP tools don't appear in the IDE, or when the developer asks whether their license covers MCP AI tools.
+This skill diagnoses and resolves **MCP server entitlement failures** for `@progress/kendo-vue-mcp`. It is the right skill when MCP tool calls return `PERMISSION_DENIED` despite the server starting correctly, when MCP tools don't appear in the IDE, or when the developer asks whether their license covers MCP AI tools.
 
 Plugin mode: the `kendo-vue-plugin` starts the server with `PLUGIN_MODE=1` (server key `kendo-vue-mcp` in the plugin's `.mcp.json`). In plugin mode the server does not register `kendo_ui_generator` or `kendo_getting_started_assistant`; the `kendo-vue-ui-generator` and `kendo-vue-getting-started` skills replace them. Their absence is expected and is not an entitlement failure — check for the specialist assistants instead.
 
@@ -48,10 +48,9 @@ path_notes:
         License type does not include MCP AI tools. Perpetual licenses do not
         include MCP tools. Only Trial and active Subscription licenses qualify.
     tool_scope_gating: >
-        Server starts and connects, but registers no Kendo tools. At startup the
-        server validates the Telerik license; if the entitlement does not include
-        the Agentic UI Generator, no tools are registered. Tool calls that reach
-        the backend without a valid entitlement return PERMISSION_DENIED.
+        Server starts and connects, but tool calls return PERMISSION_DENIED
+        because the license does not include the Agentic UI Generator.
+        Premium MCP tools are gated by entitlement, not by configuration.
     backend_entitlement_sync: >
         License is eligible (trial or subscription) but the backend hasn't
         synced the entitlement yet. Common after fresh trial activation or
@@ -75,7 +74,8 @@ path_notes:
         MCP server is configured but tools don't appear in the IDE's tool
         list. IDE config, Agent mode, or chat.mcp.enabled issue. Distinguish
         from tool_scope_gating by checking the startup log: if the server never
-        started, it is IDE config; if it started with no tools, it is entitlement.
+        started, it is IDE config; if it started and tool calls return
+        PERMISSION_DENIED, it is entitlement.
     mcp_server_start_button_missing: >
         The MCP server entry exists in settings but has no Start button or
         shows "not available." Config file format or path issue, or license.
@@ -94,8 +94,8 @@ Before diagnosing, determine which license type the developer has. This table is
 
 | License Type | Orchestrator tools (#kendo_ui_generator, #kendo_getting_started_assistant) — standalone server only | Specialist assistants (#kendo_component_assistant and the others) | Notes |
 |---|---|---|---|
-| No license key | NO | NO | Server starts but registers no Kendo tools |
-| Trial (30-day) | YES | YES | Full access during trial; no tools after expiry |
+| No license key | NO | NO | Tool calls return PERMISSION_DENIED |
+| Trial (30-day) | YES | YES | Full access during trial; PERMISSION_DENIED after expiry |
 | Subscription (active) | YES | YES | Full access while subscription is active |
 | Subscription (expired) | NO | NO | Renew to restore |
 | Perpetual | NO | NO | Not included; access only via a 30-day trial |
@@ -104,7 +104,7 @@ Before diagnosing, determine which license type the developer has. This table is
 entitlement_rules:
     - All Telerik AI tools share a single account-wide request limit.
     - Requests through the MCP server count against that same quota.
-    - At startup, @progress/kendo-vue-mcp validates the Telerik license and checks for the Agentic UI Generator entitlement. If present, it registers its tools; if absent, it registers NO tools — the server still starts and connects.
+    - @progress/kendo-vue-mcp validates the Telerik license for the Agentic UI Generator entitlement. Tool calls without a valid entitlement return PERMISSION_DENIED.
     - There is no free MCP tool for Kendo UI for Vue. Every tool, including #kendo_getting_started_assistant, requires a Trial or active Subscription license.
     - In plugin mode (PLUGIN_MODE=1), #kendo_ui_generator and #kendo_getting_started_assistant are never registered, regardless of license. Only the specialist assistants appear.
 
@@ -149,7 +149,7 @@ privacy_policy:
 
 ## Core Triage Order
 
-When the server registers no tools or PERMISSION_DENIED is reported, work through this checklist in order:
+When PERMISSION_DENIED is reported, work through this checklist in order:
 
 ```yaml
 triage_order:
@@ -159,8 +159,7 @@ triage_order:
         and may exceed the IDE's tool-call timeout (30–60s). Retry once — if the second
         call succeeds, it was a cold-start timeout, not a licensing failure.
         Only proceed with entitlement triage if PERMISSION_DENIED appears verbatim
-        in the error body and is consistent across repeated calls, or if the server
-        starts but consistently registers no Kendo tools.
+        in the error body and is consistent across repeated calls.
     0b_rule_out_plugin_mode: >
         If only #kendo_ui_generator and #kendo_getting_started_assistant are missing
         while the specialist assistants are listed, the server is running in plugin
@@ -195,12 +194,12 @@ triage_order:
     6_confirm_ide_config: >
         If no Kendo tools appear, check the server startup log first. If the server
         never started, this is an IDE config issue (see IDE Configuration Reference
-        below), not an entitlement issue. If it started and registered no tools,
+        below), not an entitlement issue. If it started and tool calls return PERMISSION_DENIED,
         return to step 1. For detailed IDE troubleshooting (startup logs, # vs @
         syntax, npx cache, proxy issues), see references/ide-troubleshooting.md.
     7_escalate_if_unresolved: >
         If the license is eligible, visible, current, and the server is @latest,
-        but no tools are registered or PERMISSION_DENIED persists — escalate to
+        but PERMISSION_DENIED persists — escalate to
         Sales/Support with the handoff payload. See references/advanced-diagnostics.md
         for the full 15-item support debugging checklist and confidence guidance.
 ```
@@ -236,8 +235,8 @@ File: `.vscode/mcp.json`
 ### VS Code — verifying tools appear
 
 1. Open Copilot Chat in Agent mode.
-2. Type `#kendo_component_assistant` — if it autocompletes, the server is running and the license grants access (works in both plugin mode and standalone mode).
-3. If no `#kendo_` tool autocompletes, open the server output log. If the server started but no tools are listed, this is a `tool_scope_gating` entitlement issue.
+2. Type `#kendo_component_assistant` — if it autocompletes, the server is running (works in both plugin mode and standalone mode). Call it once; a license without MCP entitlement returns PERMISSION_DENIED.
+3. If no `#kendo_` tool autocompletes, open the server output log and check the IDE configuration (see `references/ide-troubleshooting.md`).
 4. Standalone mode only: `#kendo_ui_generator` should also appear. In plugin mode it is absent by design.
 
 ### Cursor — workspace level
@@ -349,8 +348,7 @@ sales_handoff:
     backend_sync_suspected:
         trigger: >
             License is eligible (trial or subscription, confirmed active), key is visible
-            to the MCP server, server is @latest, but no tools are registered or
-            PERMISSION_DENIED persists after 5-minute wait and server restart.
+            to the MCP server, server is @latest, but PERMISSION_DENIED persists after 5-minute wait and server restart.
         action: Escalate to Support.
         payload:
             - Account email
@@ -377,9 +375,9 @@ sales_handoff:
 MCP AI tools (the Agentic UI Generator and the specialist assistants) require an active
 Subscription or Trial license. Perpetual licenses do not include these tools.
 
-When the license does not include MCP AI tool access, the Kendo UI for Vue MCP server
-still starts but registers no Kendo tools — so an empty tool list with a running server
-means your license is recognized but doesn't include MCP AI tool access.
+When the license does not include MCP AI tool access, tool calls return PERMISSION_DENIED
+even though the Kendo UI for Vue MCP server starts correctly — your license is recognized
+but doesn't include MCP AI tool access.
 
 To evaluate the AI tools, start a free 30-day trial: https://www.telerik.com/try/kendo-vue-ui
 For a subscription upgrade, I can connect you with Sales.
@@ -391,8 +389,7 @@ For a subscription upgrade, I can connect you with Sales.
 Your license type (trial/subscription) should include MCP AI tools, and the server is
 running correctly. This may be a backend entitlement sync issue.
 
-Please try: restart the MCP server, wait 5 minutes, and retry. If the tools are still
-missing or PERMISSION_DENIED persists, I'll escalate to Support with your account details
+Please try: restart the MCP server, wait 5 minutes, and retry. If PERMISSION_DENIED persists, I'll escalate to Support with your account details
 and the full error message.
 ```
 
@@ -411,8 +408,8 @@ To use it:
 ### Trial expired
 
 ```text
-Your 30-day trial has ended, so the Kendo UI for Vue MCP server no longer registers its
-tools. This is expected — not a bug or config issue.
+Your 30-day trial has ended, so Kendo UI for Vue MCP tool calls now return
+PERMISSION_DENIED. This is expected — not a bug or config issue.
 
 To restore access, purchase a commercial subscription:
 https://www.telerik.com/purchase.aspx?filter=web
@@ -426,4 +423,91 @@ typically follows up within a few business days. I'll flag this as a reminder.
 
 In the meantime, if you'd like to evaluate the MCP AI tools immediately, you can start
 a free 30-day trial: https://www.telerik.com/try/kendo-vue-ui
+```
+
+---
+
+## Agent-Assisted License Setup for MCP
+
+When the developer provides a path to their license file and asks the agent to configure MCP:
+
+```yaml
+agent_assisted_mcp_setup:
+    consent_rule: Take no action without explicit user consent.
+    flow:
+        1_acknowledge: "I see your license file at [path]. I'll configure the MCP server to use it."
+        2_state_intent: >
+            Explain what you will do: update the mcp.json env block to set
+            TELERIK_LICENSE_PATH pointing to their file, or copy the key to
+            the global location.
+        3_ask_permission: "Shall I proceed?"
+        4_execute: Update the mcp.json file with the env block.
+        5_verify: "Please restart your IDE and type #kendo_component_assistant in the chat to verify (#kendo_ui_generator only exists in the standalone server)."
+    do_not:
+        - Modify mcp.json without asking first.
+        - Move or delete the developer's license file.
+        - Set TELERIK_LICENSE (full key content) in mcp.json — prefer TELERIK_LICENSE_PATH.
+```
+
+---
+
+## Routing Rules
+
+```yaml
+route_to_kendo_vue_product_licensing_when:
+    - Developer reports a watermark or licensing banner in the app (not in MCP tools)
+    - A TKL error code appears (TKL002, TKL003, TKL101–TKL105)
+    - The issue is project activation, not MCP entitlement
+    - activation_or_credential_issue is suspected — confirm the key is valid via product licensing first, then return here if PERMISSION_DENIED persists
+
+route_to_kendo_vue_getting_started_when:
+    - Developer is setting up for the first time
+    - Developer asks how to install Kendo UI for Vue or which tier to choose
+    - Developer asks about MCP setup (not a failure)
+
+stay_in_this_skill_when:
+    - PERMISSION_DENIED from any MCP tool
+    - Developer asks whether their license type supports MCP AI tools
+    - IDE config issue preventing MCP tools from appearing
+    - #kendo_ui_generator or #kendo_getting_started_assistant missing in plugin mode (expected)
+    - Sales handoff needed for perpetual → subscription conversion
+```
+
+---
+
+## Anti-Patterns
+
+```yaml
+avoid:
+    - Treating PERMISSION_DENIED as a project licensing or activation issue — it is an MCP entitlement issue.
+    - Telling a perpetual license holder to re-download their key or re-activate — that won't fix an entitlement gap.
+    - Debugging IDE config before confirming the license type supports MCP tools — entitlement first, config second.
+    - Suggesting the developer suppress or work around PERMISSION_DENIED programmatically.
+    - Promising specific Sales response times.
+    - Mixing project-licensing triage (TKL codes, watermarks) into MCP entitlement diagnosis.
+    - Referencing an AI Coding Assistant handle for Kendo UI for Vue — it never existed; use the Vue tool handles.
+    - Treating the absence of #kendo_ui_generator or #kendo_getting_started_assistant in plugin mode as an entitlement failure.
+    - Setting TELERIK_LICENSE (full key content) in a shared or committed mcp.json — use TELERIK_LICENSE_PATH instead.
+```
+
+---
+
+## Relationship to Other Skills
+
+```yaml
+skill_relationships:
+    kendo_vue_getting_started:
+        relationship: upstream
+        handoff_trigger: Developer is setting up for the first time or asking about MCP setup (not a failure)
+        description: Initial onboarding
+
+    kendo_vue_product_licensing:
+        relationship: parallel
+        handoff_trigger: Watermark, banner, or TKL code in the app — not in MCP tools
+        description: Project activation and runtime licensing
+
+note: >
+    If both a watermark AND PERMISSION_DENIED are reported, resolve the product
+    licensing issue first (kendo-vue-product-licensing), then re-check MCP
+    entitlement. A corrupt or expired key can cause both symptoms.
 ```

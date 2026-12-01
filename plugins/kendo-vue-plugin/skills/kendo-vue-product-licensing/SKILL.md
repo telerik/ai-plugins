@@ -9,13 +9,13 @@ description: "Diagnostic skill for Kendo UI for Vue licensing failures that pers
 
 Use this skill for Telerik/Kendo **project/component licensing** issues: watermark/banner warnings, activation errors (`TKL10x`), license file placement, account assignment, version coverage, and environment precedence.
 
-Do not use this skill for MCP AI tool entitlement errors (`PERMISSION_DENIED` from MCP tools, or an MCP server that registers no tools). Use the `kendo-vue-mcp-licensing` skill for those cases.
+Do not use this skill for MCP AI tool entitlement errors (`PERMISSION_DENIED` from MCP tools). Use the `kendo-vue-mcp-licensing` skill for those cases.
 
 Kendo UI for Vue is distributed under a commercial license. There is no free tier: every Kendo UI for Vue component requires a commercial license key or an active trial license key.
 
 Routing rule:
 
--   If the dominant symptom is MCP tool authorization failure (`PERMISSION_DENIED` or no MCP tools registered), route to `kendo-vue-mcp-licensing` skill.
+-   If the dominant symptom is MCP tool authorization failure (`PERMISSION_DENIED`), route to `kendo-vue-mcp-licensing` skill.
 -   If the dominant symptom is app watermark/banner or `TKL10x`, stay in this product skill.
 
 ---
@@ -86,7 +86,6 @@ route_to_product_licensing_when:
 
 route_to_mcp_licensing_when:
     - error_contains: PERMISSION_DENIED
-    - symptom_contains: mcp_server_registers_no_tools
     - issue_surface: MCP_tools
 
 mixed_case_handling:

@@ -1,6 +1,6 @@
 # IDE Troubleshooting — Kendo UI for Vue MCP Server
 
-Read this file when the MCP issue is IDE-specific rather than entitlement-based: the server won't start, tools don't appear, the wrong tool handle is used, or a stale package version is cached. For entitlement triage (server starts but registers no tools, or PERMISSION_DENIED), stay in `SKILL.md`.
+Read this file when the MCP issue is IDE-specific rather than entitlement-based: the server won't start, tools don't appear, the wrong tool handle is used, or a stale package version is cached. For entitlement triage (PERMISSION_DENIED with a working server), stay in `SKILL.md`.
 
 ---
 
@@ -41,9 +41,9 @@ timeout_symptoms:
     fix: Retry once. Subsequent calls complete faster after the package is cached locally.
 
 permission_denied_symptoms:
-    - PERMISSION_DENIED is present verbatim in the error body or startup log, or the server starts with no Kendo tools registered.
+    - PERMISSION_DENIED is present verbatim in the error body or startup log.
     - Failure is consistent across repeated calls and restarts, not just the first one.
-    - Server starts and responds but returns authorization failure or exposes no tools.
+    - Server starts and responds but returns authorization failure.
     fix: Return to SKILL.md entitlement triage.
 
 rule: Do not treat a first-call timeout as a PERMISSION_DENIED entitlement issue. Confirm by retrying once and checking the startup log for the actual error text.
