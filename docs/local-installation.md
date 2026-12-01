@@ -7,6 +7,7 @@
 | `telerik-blazor-plugin` | [.NET SDK](https://dotnet.microsoft.com/download) with `dnx` available |
 | `kendo-react-plugin` | [Node.js](https://nodejs.org/) (for `npx`) |
 | `kendo-angular-plugin` | [Node.js](https://nodejs.org/) (for `npx`) |
+| `kendo-vue-plugin` | [Node.js](https://nodejs.org/) (for `npx`) |
 
 ---
 

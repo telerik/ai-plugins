@@ -38,6 +38,16 @@
       "category": "development"
     },
     {
+      "name": "kendo-vue-plugin",
+      "description": "AI coding assistant for building Vue apps with Kendo UI for Vue. Covers component usage, layout, theming, icons, and accessibility.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Progress"
+      },
+      "source": "./plugins/kendo-vue-plugin",
+      "category": "development"
+    },
+    {
       "name": "kendo-design",
       "description": "The Kendo Design System — design tokens, typography, spacing, color system, elevation, and accessibility guardrails that guide AI agents to generate consistent, accessible UI for data-rich professional interfaces.",
       "version": "0.3.4",

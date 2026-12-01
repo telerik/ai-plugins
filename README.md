@@ -9,6 +9,7 @@ AI coding agent plugins and MCP servers for [Claude Code](https://code.claude.co
 | [`telerik-blazor-plugin`](plugins/telerik-blazor-plugin/) | Telerik UI for Blazor — component implementation, validation, theming, testing, and migration |
 | [`kendo-react-plugin`](plugins/kendo-react-plugin/) | KendoReact — component implementation, accessibility, theming, testing, migration, and styling |
 | [`kendo-angular-plugin`](plugins/kendo-angular-plugin/) | Kendo UI for Angular — component documentation, layout utilities, theming, icons, and accessibility |
+| [`kendo-vue-plugin`](plugins/kendo-vue-plugin/) | Kendo UI for Vue — component documentation, UI generation, layout utilities, theming, icons, and accessibility |
 | [`telerik-winforms-upgrade-plugin`](plugins/telerik-winforms-upgrade-plugin/) | GitHub Copilot CLI Upgrade Agent for Telerik UI for WinForms — version upgrades, control conversion, assembly-to-NuGet migration, and licensing |
 | [`telerik-wpf-upgrade-plugin`](plugins/telerik-wpf-upgrade-plugin/) | GitHub Copilot CLI Upgrade Agent for Telerik UI for WPF — version upgrades, assembly-to-NuGet migration (Xaml and NoXaml), and licensing |
 
@@ -23,6 +24,7 @@ A valid **Progress product license** is required to use the plugins:
 | `telerik-blazor-plugin` | [Telerik UI for Blazor](https://www.telerik.com/blazor-ui) |
 | `kendo-react-plugin` | [KendoReact](https://www.telerik.com/kendo-react-ui) |
 | `kendo-angular-plugin` | [Kendo UI for Angular](https://www.telerik.com/kendo-angular-ui) |
+| `kendo-vue-plugin` | [Kendo UI for Vue](https://www.telerik.com/kendo-vue-ui) |
 | `telerik-winforms-upgrade-plugin` | [Telerik UI for WinForms](https://www.telerik.com/products/winforms.aspx) |
 | `telerik-wpf-upgrade-plugin` | [Telerik UI for WPF](https://www.telerik.com/products/wpf/overview.aspx) |
 
@@ -63,6 +65,7 @@ Use the `getting-started` skill to scaffold a brand-new project or add the libra
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-getting-started` |
 | `kendo-angular-plugin` | `kendo-angular-getting-started` |
+| `kendo-vue-plugin` | `kendo-vue-getting-started` |
 | `telerik-blazor-plugin` | `telerik-blazor-getting-started` |
 
 **Example prompts:**
@@ -89,6 +92,7 @@ Use the `ui-generator` skill to build or refine complete pages, sections, forms,
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-ui-generator` |
 | `kendo-angular-plugin` | `kendo-angular-ui-generator` |
+| `kendo-vue-plugin` | `kendo-vue-ui-generator` |
 | `telerik-blazor-plugin` | `telerik-blazor-ui-generator` |
 
 To ensure that the ui-generator skill is relevant for the task it is prefered to invoke it as a slash command.
@@ -112,6 +116,7 @@ Use the `component` skill to retrieve documentation, API reference, and code exa
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-component` |
 | `kendo-angular-plugin` | `kendo-angular-component` |
+| `kendo-vue-plugin` | `kendo-vue-component` |
 
 **Example prompts:**
 ```
@@ -129,6 +134,7 @@ Use the `layout` skill to retrieve Kendo Design System CSS utility classes for p
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-layout` |
 | `kendo-angular-plugin` | `kendo-angular-layout` |
+| `kendo-vue-plugin` | `kendo-vue-layout` |
 
 **Example prompts:**
 ```
@@ -146,6 +152,7 @@ Use the `style` skill to generate CSS variables and custom themes from a natural
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-style` |
 | `kendo-angular-plugin` | `kendo-angular-style` |
+| `kendo-vue-plugin` | `kendo-vue-style` |
 
 **Example prompts:**
 ```
@@ -163,6 +170,7 @@ Use the `icon` skill to search the icon library by name, action, or concept and 
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-icon` |
 | `kendo-angular-plugin` | `kendo-angular-icon` |
+| `kendo-vue-plugin` | `kendo-vue-icon` |
 
 **Example prompts:**
 ```
@@ -180,6 +188,7 @@ Use the `accessibility` skill for WCAG 2.2 Level AA guidance and component-speci
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-accessibility` |
 | `kendo-angular-plugin` | `kendo-angular-accessibility` |
+| `kendo-vue-plugin` | `kendo-vue-accessibility` |
 
 **Example prompts:**
 ```
@@ -197,6 +206,7 @@ Use the `version-upgrade` skill to guide major version upgrades, including break
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-version-upgrade` |
 | `kendo-angular-plugin` | `kendo-angular-version-upgrade` |
+| `kendo-vue-plugin` | `kendo-vue-version-upgrade` |
 
 **Example prompts:**
 ```
@@ -214,6 +224,7 @@ Use the `licensing` skill to understand how license verification works, how to s
 |--------|-------|
 | `kendo-react-plugin` | `kendo-react-product-licensing` |
 | `kendo-angular-plugin` | `kendo-angular-product-licensing` |
+| `kendo-vue-plugin` | `kendo-vue-product-licensing` |
 
 **Example prompts:**
 ```
