@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "Telerik.Blazor.MCP": {
+      "type": "stdio",
+      "command": "dnx",
+      "args": [
+        "Telerik.Blazor.MCP",
+        "--yes"
+      ],
+      "env": {
+        "PLUGIN_MODE": "1",
+        "INSTALL_SOURCE": "plugin"
+      }
+    }
+  }
+}
