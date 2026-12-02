@@ -35,7 +35,7 @@ Fix **all** TypeScript and build errors before proceeding. If a component API is
 **UI Library Setup:**
 - KendoReact modules properly imported and configured
 - KendoReact theme properly loaded and applied (one theme only — never mix theme packages)
-- KendoReact license properly configured (`npx kendo license activate` has been run)
+- KendoReact license properly configured (`npx kendo-ui-license activate` has been run)
 - Globalization and localization properly configured for KendoReact components
 - Required KendoReact dependencies installed and up-to-date
 - Appropriate bundler (Vite/CRA/Next.js) configuration for KendoReact packages

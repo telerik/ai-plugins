@@ -61,7 +61,7 @@ html, body {
 This step is required to use KendoReact components without watermarks and with access to all features:
 
 ```bash
-npx kendo license activate
+npx kendo-ui-license activate
 ```
 
 ---

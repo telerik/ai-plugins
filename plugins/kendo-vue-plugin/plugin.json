@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kendo-vue-plugin",
+  "version": "1.0.0",
+  "description": "Plugin and MCP server that bring Kendo UI for Vue capabilities into AI coding assistants, including component documentation, API references, code generation, accessibility guidance, theming, and layout utilities.",
+  "author": {
+    "name": "Progress",
+    "url": "https://www.telerik.com/"
+  },
+  "homepage": "https://www.telerik.com/kendo-vue-ui/components/ai-tools/agentic-ui-generator",
+  "repository": "https://github.com/telerik/ai-plugins",
+  "license": "MIT",
+  "keywords": [
+    "kendo",
+    "vue",
+    "kendo-ui-for-vue",
+    "mcp",
+    "progress-design-system"
+  ]
+}
