@@ -60,7 +60,7 @@ Open `src/index.css` and remove the dark color scheme from the first `:root` sty
 This step is required to use KendoReact components without watermarks and with access to all features:
 
 ```bash
-npx kendo license activate
+npx kendo-ui-license activate
 ```
 
 ---
