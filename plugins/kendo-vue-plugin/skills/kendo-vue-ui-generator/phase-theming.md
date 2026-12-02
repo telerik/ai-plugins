@@ -5,4 +5,4 @@
 - Use Kendo Themes and Design System guidelines.
 - Make sure to include strict CSS variables or theme requirements from the current goal.
 
-Load and follow the **[kendo-vue-style](../../kendo-vue-style/SKILL.md)** skill for full tool call details and how to apply the generated CSS variables.
+Load and follow the **[kendo-vue-style](../kendo-vue-style/SKILL.md)** skill for full tool call details and how to apply the generated CSS variables.
