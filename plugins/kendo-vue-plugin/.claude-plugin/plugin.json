@@ -1,6 +1,6 @@
 {
   "name": "kendo-vue-mcp-plugin",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "AI coding assistant for building Vue apps with Kendo UI for Vue. Covers component usage, layout, theming, icons, and accessibility.",
   "author": {
     "name": "Progress"
