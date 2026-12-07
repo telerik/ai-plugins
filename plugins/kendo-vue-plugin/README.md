@@ -17,7 +17,7 @@ The plugin registers the Kendo UI for Vue MCP server, distributed as [`@progress
 | Transport | stdio |
 | Launch command | `npx @progress/kendo-vue-mcp@latest` |
 
-The plugin declares the server in [.mcp.json](.mcp.json) and starts it automatically, so no manual MCP configuration is needed. It requires an active Telerik license.
+The plugin declares the server in [.mcp.json](.mcp.json) and [mcp.json](mcp.json) and starts it automatically, so no manual MCP configuration is needed. It requires an active Telerik license.
 
 ### Other setup options
 

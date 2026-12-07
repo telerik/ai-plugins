@@ -17,7 +17,7 @@ The plugin registers the Telerik UI for Blazor MCP server, distributed as the [`
 | Transport | stdio |
 | Launch command | `dnx Telerik.Blazor.MCP --yes` |
 
-The plugin declares the server in [.mcp.json](.mcp.json) and starts it automatically, so no manual MCP configuration is needed. It requires an active Telerik license.
+The plugin declares the server in [.mcp.json](.mcp.json) and [mcp.json](mcp.json) and starts it automatically, so no manual MCP configuration is needed. It requires an active Telerik license.
 
 ### Other setup options
 
