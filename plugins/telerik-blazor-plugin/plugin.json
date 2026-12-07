@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "telerik-blazor-plugin",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Plugin and MCP server that bring Telerik UI for Blazor capabilities into AI coding assistants, including component documentation, API references, code generation, accessibility guidance, theming, property validation, and layout utilities.",
   "author": {
     "name": "Progress",
