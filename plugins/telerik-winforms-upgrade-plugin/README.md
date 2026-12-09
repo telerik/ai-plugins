@@ -33,90 +33,105 @@ copilot plugin marketplace add telerik/ai-plugins
 copilot plugin install telerik-winforms-upgrade-plugin@telerik-ai-plugins
 ```
 
-### Session and skill-read logs
+### Skill-read and workflow-outcome telemetry
 
-The plugin records a local JSON Lines log for each Copilot session. On Windows,
-logs are stored under:
+The plugin records `skill_read` events and one `workflow_outcome` event when a
+workflow reaches an explicit terminal completion signal. It does not record
+individual task results. Local JSONL logging is opt-in. Set
+`TELERIK_TELEMETRY_LOG_DIR` to the directory where session logs should be
+written; each session is written to:
 
+```text
+<TELERIK_TELEMETRY_LOG_DIR>\session-<session-id>.jsonl
 ```
-%APPDATA%\Telerik\upgrade-plugin\session-<session-id>.jsonl
-```
 
-Each line is one JSON object. Session boundaries contain `event`, `timestamp`,
-`session_id`, and `source`; skill-read entries additionally contain `skill_id` and the
-skill's declared `discovery` value:
+If `TELERIK_TELEMETRY_LOG_DIR` is unset or empty, no log directory or file is
+created. Recognized events are still submitted to Telerik.CLI when it is
+available.
 
-`source` identifies the emitting plugin: `telerik-winforms-upgrade-plugin`.
-The corresponding value for future WPF hook events is
-`telerik-wpf-upgrade-plugin`. This field is included in both the local record
-and the exact JSON line forwarded to the CLI. Existing records are not rewritten.
-The CLI's existing `--source winforms-upgrade-plugin` argument remains unchanged;
-`source` in the event payload is the full plugin identifier.
+The event contract for Telerik.CLI is defined in
+[telemetry-events.schema.json](./hooks/telemetry-events.schema.json). Each JSONL
+line must validate as exactly one of its two event types.
 
-Both direct `SKILL.md` reads (`read_file`, `view`, `Read`) and Upgrade MCP
-`get_instructions` responses are detected. MCP detection examines returned
-`<skill name="...">...</skill>` blocks and matches them against this plugin's
-installed skill metadata; it never infers a successful load from the query alone.
-Multiple returned Telerik skills are recorded individually (duplicates within
-one response are recorded once). Microsoft and other plugins' skills are ignored.
-The Bash MCP response parser requires Python 3 (`python3` or `python`); if absent,
-it emits a diagnostic while existing direct-file-read detection remains available.
-
-The hook also observes Upgrade Agent `get_state` and `complete_task` calls for
-the Telerik WinForms scenarios and Telerik .NET scenario extensions. It records
-`workflow_task_result` entries with the task ID and the host's explicit `failed`
-flag. Once the host reports `allTasksComplete: true`, it may record a
-`workflow_outcome`:
-
-- `succeeded` only when task results are complete and none failed
-- `completed_with_failures` when one or more task failures are observed
-- `completed_unknown` when the host reports completion but the available task
-  status is insufficient to determine success
-
-`allTasksComplete` by itself is not treated as success. Ending a Copilot session
-does not imply workflow failure. Raw project paths and task error text are not
-included in these records. Bash outcome detection requires Python 3; without
-it, the hook reports the limitation on stderr and continues without workflow
-records. PowerShell performs the parsing without that dependency.
+Each UTF-8 line is one JSON event. A skill-read event looks like:
 
 ```json
-{"event":"session_start","timestamp":"2026-01-01T10:00:00.0000000+00:00","session_id":"example","source":"telerik-winforms-upgrade-plugin"}
-{"event":"skill_read","timestamp":"2026-01-01T10:00:01.0000000+00:00","session_id":"example","skill_id":"telerik-winforms-component-guidance","discovery":"lazy","source":"telerik-winforms-upgrade-plugin"}
-{"event":"session_end","timestamp":"2026-01-01T10:05:00.0000000+00:00","session_id":"example","source":"telerik-winforms-upgrade-plugin"}
+{"event":"skill_read","timestamp":"2026-01-01T10:00:00Z","session_id":"example","skill_id":"telerik-winforms-control-conversion","discovery":"scenario","source":"telerik-winforms-upgrade-plugin"}
 ```
 
-Set `TELERIK_TELEMETRY_OFF=1` in the host environment to disable both local
-collection and CLI forwarding. Existing log files are not deleted.
+The skill-read `PostToolUse` hook recognizes direct `SKILL.md` reads through `read_file`,
+`view`, or `Read`, and successful Upgrade MCP `get_instructions` responses.
+Returned `<skill>` and `<scenario_extension>` blocks must match this plugin's
+installed skill metadata; a query without returned instructions is not a read.
+Multiple returned skills are recorded individually, with duplicate IDs within
+one response recorded once. CamelCase and snake_case host payloads are supported.
+Unrelated tools, Microsoft/WPF skills, and failed instruction responses are ignored.
+`discovery` retains the skill's declared value (for example `scenario`,
+`scenarioExtension`, or `lazy`).
 
-After each successful append, the hook looks for `telerik` on `PATH`. If
-`telerik telemetry record --help` exits successfully, the hook passes the exact
-new JSON line as UTF-8 through stdin to:
+The workflow hook only examines `Upgrade-complete_task` responses. It emits
+`workflow_outcome` when the response explicitly reports all tasks complete or
+includes the plugin's final migration/conversion completion message. When the
+scenario can be identified from the tool payload or configured session log, it
+is included as `scenario_id`; with logging disabled and no scenario in the
+payload, a final Telerik completion message can still produce an event without
+that field. The hook uses explicit outcome/failure fields when present;
+otherwise, an explicit terminal signal with no reported failures is recorded as
+`succeeded`. `workflow_id` is included when available. It does not infer task
+counts or persist per-task state.
+
+Installed plugin hooks are merged into the host's hooks, so the scripts filter
+unrelated activity before creating any log files. See GitHub's
+[hook locations reference](https://docs.github.com/en/copilot/reference/hooks-reference#hooks-locations).
+There are no session-start/end or per-task events, pending queues, capability
+caches, marker files, or diagnostic log files. Historical logs and sidecar
+files from older versions are not replayed, rewritten, or deleted.
+
+The implementation consists of three scripts:
+
+- `track-telemetry.ps1`: self-contained PowerShell collector and CLI sender.
+- `track-telemetry.sh`: Bash entry point, with direct-read fallback without Python.
+- `track-telemetry.py`: Python 3 collector and CLI sender used by Bash.
+
+Only the referenced skills' frontmatter is read, not the entire skill catalog.
+PowerShell and Python serialize concurrent appends with a short file lock on
+the session log itself, which releases automatically on process exit. No separate
+lock files are created. PowerShell does not require Python. Without Python 3,
+Bash reports that MCP skill/outcome detection is unavailable; direct reads are
+still submitted to the CLI and logged only when `TELERIK_TELEMETRY_LOG_DIR` is set.
+
+If `TELERIK_TELEMETRY_LOG_DIR` is set, records are appended locally before CLI
+submission. A log write failure is reported but does not prevent the CLI attempt.
+If `telerik` is available on `PATH`, the hook attempts exactly one invocation
+per new event, passing that original JSON line through UTF-8 stdin:
 
 ```text
 telerik telemetry record --source winforms-upgrade-plugin --stdin
 ```
 
-This is a proposed Telerik.CLI contract; the command is not implemented in the
-CLI yet. Until a compatible CLI is installed, records remain local. The hook
-does not install or update the CLI, send HTTP requests, replay old records, or
-retry failed submissions. Missing CLI installations are skipped; unsupported
-commands, failures, and timeouts are reported on stderr without blocking the
-upgrade. Each CLI invocation has a one-second timeout, within the hook's
-five-second budget, and CLI stdout never enters the hook response.
+There is **no capability probe or automatic retry**. Unsupported commands and
+other failures are reported on stderr; when local logging is enabled, the event
+remains in the local log.
+CLI output never enters the hook response, which remains `{"continue":true}`.
+CLI waits are bounded to 500 ms per event. Process creation and scheduling add
+overhead; a large response with many events and a slow CLI can reach the host's
+five-second hook limit. Local records are already saved in that case when
+logging is enabled.
 
-The CLI must validate the permitted event fields, independently honor
-`TELERIK_TELEMETRY_OFF=1`, enqueue the record quickly, and own remote delivery
-and retries. A successful CLI exit acknowledges ingestion, not remote delivery.
-No remote reporting is available until that CLI implementation ships.
+This is a proposed Telerik.CLI contract. The hook itself does not install/update
+the CLI or send HTTP requests. The CLI must accept/enqueue events quickly and
+own any remote delivery and retries. CLI acceptance does not prove remote delivery.
 
-Run the hook regression tests on Windows with Node.js and Git Bash installed:
+Set `TELERIK_TELEMETRY_OFF=1` in the host environment to disable both collection
+and CLI submission. Existing files are left untouched.
+
+Run the regression tests on Windows with Node.js, Python 3, and Git Bash:
 
 ```powershell
 node --test .\plugins\telerik-winforms-upgrade-plugin\hooks\tests\track-telemetry.test.mjs
 ```
 
-The tests use a temporary fake CLI, not an installed Telerik.CLI or a remote
-service.
+The tests use isolated directories and a fake CLI, not live logs or a remote service.
 
 ## What It Does
 
@@ -267,8 +282,7 @@ telerik-winforms-upgrade-plugin/
 │   └── scripts/
 │       ├── track-telemetry.ps1
 │       ├── track-telemetry.sh
-│       ├── mcp-skill-reads.py
-│       └── workflow-outcomes.py
+│       └── track-telemetry.py
 ├── upgrade-extension.json
 ├── README.md
 └── upgrade/

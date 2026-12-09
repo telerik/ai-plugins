@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Telerik WinForms Upgrade Telemetry Events",
+  "description": "One telemetry event per JSONL line, submitted by the WinForms Upgrade plugin hook.",
+  "oneOf": [
+    { "$ref": "#/$defs/skill_read" },
+    { "$ref": "#/$defs/workflow_outcome" }
+  ],
+  "$defs": {
+    "skill_read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event",
+        "timestamp",
+        "session_id",
+        "skill_id",
+        "discovery",
+        "source"
+      ],
+      "properties": {
+        "event": {
+          "const": "skill_read"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "UTC timestamp in ISO 8601 format."
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "skill_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discovery": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Discovery category from the skill metadata, such as scenario, scenarioExtension, or lazy."
+        },
+        "source": {
+          "const": "telerik-winforms-upgrade-plugin"
+        }
+      }
+    },
+    "workflow_outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event",
+        "timestamp",
+        "session_id",
+        "outcome",
+        "status_source",
+        "source"
+      ],
+      "properties": {
+        "event": {
+          "const": "workflow_outcome"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "UTC timestamp in ISO 8601 format."
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scenario_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Included when the hook can identify the scenario from the tool payload or configured session log."
+        },
+        "workflow_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Normally succeeded or completed_with_failures. The hook currently preserves an unrecognized explicit outcome string."
+        },
+        "status_source": {
+          "const": "complete_task"
+        },
+        "source": {
+          "const": "telerik-winforms-upgrade-plugin"
+        }
+      }
+    }
+  }
+}

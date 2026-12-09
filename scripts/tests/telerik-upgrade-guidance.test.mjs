@@ -80,7 +80,72 @@ for (const product of ['winforms', 'wpf']) {
       assert.match(scenario, /`complete_task`\s+without `failed`/, entry.name);
     }
   });
+
+  const versionExtension = path.join(skills, 'extensions',
+    product === 'winforms' ? 'telerik-for-dotnet-version-upgrade' : 'telerik-wpf-for-dotnet-version-upgrade');
+  const readScope = scope => readFileSync(path.join(versionExtension, 'scopes', `${scope}.md`), 'utf8');
+
+  test(`${product}: unavailable assessment tools defer feed evidence without inventing a failure`, () => {
+    const assessment = readScope('assessment');
+    assert.match(assessment, /record `feedStatus: unverified`/);
+    assert.match(assessment, /Do not mark the feed unavailable,[\s\S]*fail assessment solely because this\s+worker cannot verify it/);
+    assert.match(assessment, /Only a completed check can establish `auth-required`, `unreachable`, or\s+`not-found`/);
+    assert.match(assessment, /\*\*Pending validation\*\*/);
+
+    const planning = readScope('planning');
+    assert.match(planning, /Never claim the feed\s+was confirmed when assessment recorded `unverified`/);
+    assert.match(planning, /shell\/network-capable preflight,\s+before any project edits/);
+    assert.match(readScope('execution'), /Proceed only with `feedStatus: available`/);
+  });
+
+  test(`${product}: feed checks require exact mapped releases, not source registration or search`, () => {
+    const feed = readSkill(path.join(skills, 'lazy',
+      `telerik-${product}-nuget-feed-setup`, 'SKILL.md')).body;
+    assert.match(feed, /candidate target (?:UI )?version/);
+    assert.match(feed, /For \*\*both feeds\*\*[\s\S]*every\s+mapped package ID at (?:the|its) \*\*exact candidate version\*\*/);
+    assert.match(feed, /registration or PackageBaseAddress\s+metadata/);
+    assert.match(feed, /generic\s+package search alone is never sufficient|generic package search alone is never sufficient/);
+    assert.match(feed, /Do not install packages or edit project files until status is `available`/);
+    if (product === 'wpf') {
+      assert.match(feed, /including required\s+theme and flavor-neutral packages/);
+      assert.match(feed, /different version or flavor does not validate the plan/);
+    }
+  });
+
+  test(`${product}: target-release licensing routes setup, migration and verification separately`, () => {
+    const execution = readScope('execution');
+    const decision = execution.split('## Licensing Decision (Both Paths)')[1];
+    assert.ok(decision, 'Execution must define the licensing decision');
+    assert.match(decision, /\*\*resolved target Telerik version\*\*/);
+    assert.match(decision, /\*\*Before Q1 2025[\s\S]*?`not-applicable`[\s\S]*?Do not add `Telerik\.Licensing`/);
+    assert.match(decision, /MCP server's own license prerequisite is separate/);
+    assert.match(decision, new RegExp('with `none` or incomplete activation[\\s\\S]*?`telerik-' + product + '-license-key-setup`'));
+    assert.match(decision, /with `script-key`[\s\S]*?only after\s+explicit\s+consent is recorded/);
+    assert.match(decision, /If declined, preserve the supported script-key mechanism/);
+    assert.match(decision, /with `nuget-file` or `nuget-envvar`[\s\S]*?do not re-run script-key migration/);
+    assert.match(decision, /hybrid-manual-registration[\s\S]*?preserve the required\s+`EvidenceAttribute` and manual `Register\(\)` call/);
+
+    const planning = readScope('planning');
+    assert.match(planning, /Licensing consent is separate/);
+    assert.doesNotMatch(execution, /Run, in order, unconditionally/);
+    const review = readSkill(path.join(versionExtension, 'SKILL.md')).body;
+    assert.match(review, /script-key migration has explicit\s+consent/);
+    assert.match(review, /host-required hybrid registration is preserved/);
+  });
 }
+
+test('WinForms: feed probes and mapping use the target release package naming', () => {
+  const lazy = path.join(repoRoot, 'plugins', 'telerik-winforms-upgrade-plugin',
+    'upgrade', 'skills', 'lazy');
+  const feed = readSkill(path.join(lazy, 'telerik-winforms-nuget-feed-setup', 'SKILL.md')).body;
+  assert.match(feed, /before `2026\.3\.812`,\s+feature IDs use `UI\.for\.WinForms\.\*`/);
+  assert.match(feed, /pre-`2026\.3\.812` Common package probe uses\s+`UI\.for\.WinForms\.Common` at the selected exact version/);
+  assert.doesNotMatch(feed, /dotnet package search Telerik\.UI\.for\.WinForms\.Common/);
+
+  const mapping = readSkill(path.join(lazy, 'telerik-winforms-assembly-mapping', 'SKILL.md')).body;
+  assert.match(mapping, /inside a \.NET or Telerik version upgrade, use the candidate target version,\s+not the old assembly version/);
+  assert.match(mapping, /Keep the detected version only for a\s+reference-only migration/);
+});
 
 test('WinForms: every package-helper contract identifies mutation before restore', () => {
   const skills = path.join(repoRoot, 'plugins', 'telerik-winforms-upgrade-plugin',
