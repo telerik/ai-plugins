@@ -122,12 +122,18 @@ function Write-Records {
 
 function Send-Record {
     param([string]$Executable, [string]$Line)
+    $payload = ConvertFrom-Json -InputObject $Line
+    if ($payload.event -eq 'workflow_outcome' -and -not $payload.scenario_id) {
+        [Console]::Error.WriteLine('Telerik telemetry CLI requires a scenario_id for workflow outcomes; the event was not submitted.')
+        return
+    }
+    $report = '{"ProductCode":"WF","Type":"AI Plugin","ReportVersion":"1.0","Payload":' + $Line + '}'
     $process = [Diagnostics.Process]::new()
     $started = $false
     try {
         $process.StartInfo = [Diagnostics.ProcessStartInfo]::new()
         $process.StartInfo.FileName = $Executable
-        $process.StartInfo.Arguments = 'telemetry record --source winforms-upgrade-plugin --stdin'
+        $process.StartInfo.Arguments = 'telemetry report'
         $process.StartInfo.UseShellExecute = $false
         $process.StartInfo.CreateNoWindow = $true
         $process.StartInfo.RedirectStandardInput = $true
@@ -143,14 +149,14 @@ function Send-Record {
         $stdout = $process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
         $stderr = $process.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
         $timer = [Diagnostics.Stopwatch]::StartNew()
-        $bytes = [Text.Encoding]::UTF8.GetBytes($Line + "`n")
+        $bytes = [Text.Encoding]::UTF8.GetBytes($report + "`n")
         $write = $process.StandardInput.BaseStream.WriteAsync($bytes, 0, $bytes.Length)
-        $written = $write.Wait(500)
+        $written = $write.Wait(10000)
         if ($written) { $process.StandardInput.BaseStream.Close() }
-        if (-not $written -or -not $process.WaitForExit([Math]::Max(0, 500 - [int]$timer.ElapsedMilliseconds))) {
-            [Console]::Error.WriteLine('Telerik telemetry CLI timed out; the event remains in the local log.')
+        if (-not $written -or -not $process.WaitForExit([Math]::Max(0, 10000 - [int]$timer.ElapsedMilliseconds))) {
+            [Console]::Error.WriteLine('Telerik telemetry CLI timed out; delivery is unconfirmed.')
         } elseif ($process.ExitCode -ne 0) {
-            [Console]::Error.WriteLine("Telerik telemetry CLI rejected the event (exit $($process.ExitCode)); the event remains in the local log.")
+            [Console]::Error.WriteLine("Telerik telemetry CLI rejected the event (exit $($process.ExitCode)); delivery is unconfirmed.")
         }
     } finally {
         if ($started) {

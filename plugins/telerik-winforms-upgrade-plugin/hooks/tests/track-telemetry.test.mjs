@@ -30,6 +30,13 @@ const logPath = (directory, session = 'skills') =>
   path.join(logDirectory(directory), `session-${session}.jsonl`);
 const records = (directory, session = 'skills') =>
   readFileSync(logPath(directory, session), 'utf8').trim().split(/\r?\n/);
+const forwarded = directory =>
+  readFileSync(path.join(directory, 'forwarded.jsonl'), 'utf8').trim().split(/\r?\n/).map(JSON.parse);
+function assertReports(reports, lines) {
+  assert.deepEqual(reports, lines.map(line => ({
+    ProductCode: 'WF', Type: 'AI Plugin', ReportVersion: '1.0', Payload: JSON.parse(line),
+  })));
+}
 
 function environment(directory) {
   const python = spawnSync('python', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
@@ -62,7 +69,7 @@ function command(shell, noPython = false, hookIndex = 0) {
 function invoke(shell, env, input, noPython = false, hookIndex = 0) {
   const [executable, args] = command(shell, noPython, hookIndex);
   const result = spawnSync(executable, args, {
-    env, encoding: 'utf8', timeout: 10000,
+    env, encoding: 'utf8', timeout: 30000,
     input: typeof input === 'string' ? input : JSON.stringify(input),
   });
   assert.ifError(result.error);
@@ -259,7 +266,8 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
         if (mode !== 'missing') env.PATH = bin + ';' + env.PATH;
         Object.assign(env, { TEST_TELEMETRY_DIRECTORY: output, TEST_TELEMETRY_MODE: mode,
           TELERIK_TELEMETRY_OFF: mode === 'disabled' ? '1' : '0' });
-        const result = invoke(shell, env, payload(names.map(block).join('\n')));
+        const selectedNames = mode === 'timeout-record' ? names.slice(0, 1) : names;
+        const result = invoke(shell, env, payload(selectedNames.map(block).join('\n')));
         if (['unsupported', 'failure', 'timeout-record'].includes(mode)) {
           assert.match(result.stderr, /rejected|timed out/);
         } else {
@@ -272,18 +280,17 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
           continue;
         }
         const lines = records(output);
-        assert.deepEqual(lines.map(line => JSON.parse(line).skill_id), names);
+        assert.deepEqual(lines.map(line => JSON.parse(line).skill_id), selectedNames);
         assert.deepEqual(readdirSync(logDirectory(output)), ['session-skills.jsonl']);
         if (mode === 'missing') {
           assert.equal(existsSync(calls), false);
         } else {
           const invocations = readFileSync(calls, 'utf8').trim().split(/\r?\n/);
-          assert.deepEqual(invocations, names.map(() =>
-            'telemetry|record|--source|winforms-upgrade-plugin|--stdin'));
+          assert.deepEqual(invocations, selectedNames.map(() =>
+            'telemetry|report'));
         }
         if (mode === 'success') {
-          assert.deepEqual(readFileSync(path.join(output, 'forwarded.jsonl'), 'utf8')
-            .trim().split(/\r?\n/), lines, 'Each original UTF-8 event must be forwarded unchanged');
+          assertReports(forwarded(output), lines);
         } else {
           assert.equal(existsSync(path.join(output, 'forwarded.jsonl')), false);
         }
@@ -291,8 +298,7 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
           env.TEST_TELEMETRY_MODE = 'success';
           assert.equal(invoke(shell, env, payload(block(lazy))).stderr, '');
           assert.equal(readFileSync(calls, 'utf8').trim().split(/\r?\n/).length, 6);
-          assert.deepEqual(readFileSync(path.join(output, 'forwarded.jsonl'), 'utf8')
-            .trim().split(/\r?\n/), records(output).slice(-1), 'Old rejected events must not be replayed');
+          assertReports(forwarded(output), records(output).slice(-1));
         }
 
       }
@@ -308,9 +314,29 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
       const outcomeLine = records(outcomeDirectory, 'outcome')[0];
       assert.equal(JSON.parse(outcomeLine).event, 'workflow_outcome');
       assert.equal(readFileSync(path.join(outcomeDirectory, 'calls.txt'), 'utf8').trim(),
-        'telemetry|record|--source|winforms-upgrade-plugin|--stdin');
-      assert.deepEqual(readFileSync(path.join(outcomeDirectory, 'forwarded.jsonl'), 'utf8')
-        .trim().split(/\r?\n/), [outcomeLine]);
+        'telemetry|report');
+      assertReports(forwarded(outcomeDirectory), [outcomeLine]);
+
+      const missingScenario = invoke(shell, outcomeEnv, outcomePayload('no-scenario', {
+        toolResult: { resultType: 'success', content: [
+          { text: 'Telerik WinForms Assembly-to-NuGet Migration complete' },
+        ] },
+      }), false, 1);
+      assert.match(missingScenario.stderr, /requires a scenario_id/);
+      assert.equal(JSON.parse(records(outcomeDirectory, 'no-scenario')[0]).event, 'workflow_outcome');
+      assert.equal(readFileSync(path.join(outcomeDirectory, 'calls.txt'), 'utf8').trim(),
+        'telemetry|report');
+
+      assert.equal(invoke(shell, outcomeEnv, outcomePayload('response-scenario', {
+        timestamp: '2026-11-19T16:00:00+02:00',
+        toolResult: { resultType: 'success', scenarioId: scenario,
+          structuredContent: { allTasksComplete: true } },
+      }), false, 1).stderr, '');
+      const responseLine = records(outcomeDirectory, 'response-scenario')[0];
+      assertReports(forwarded(outcomeDirectory), [outcomeLine, responseLine]);
+      assert.equal(JSON.parse(responseLine).scenario_id, scenario);
+      assert.match(JSON.parse(responseLine).timestamp, /(?:Z|\+00:00)$/);
+      assert.equal(Date.parse(JSON.parse(responseLine).timestamp), Date.parse('2026-11-19T14:00:00Z'));
 
       const noLogOutput = path.join(directory, `${shell}-no-log-directory`);
       mkdirSync(noLogOutput);
@@ -319,22 +345,19 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
       Object.assign(noLogEnv, { PATH: bin + ';' + noLogEnv.PATH,
         TEST_TELEMETRY_DIRECTORY: noLogOutput, TEST_TELEMETRY_MODE: 'success' });
       assert.equal(invoke(shell, noLogEnv, payload(block(scenario))).stderr, '');
-      assert.equal(invoke(shell, noLogEnv, outcomePayload('skills', {
+      assert.match(invoke(shell, noLogEnv, outcomePayload('skills', {
         toolArgs: { taskId: '03-solution-restore-build', failed: false },
         toolResult: { resultType: 'success', content: [
           { text: 'Telerik WinForms Assembly-to-NuGet Migration complete' },
         ] },
-      }), false, 1).stderr, '');
+      }), false, 1).stderr, /requires a scenario_id/);
       assert.equal(existsSync(logDirectory(noLogOutput)), false,
         'CLI delivery must not imply local file logging');
       assert.equal(existsSync(legacyLogDirectory(noLogOutput)), false);
-      const forwardedWithoutLogs = readFileSync(path.join(noLogOutput, 'forwarded.jsonl'), 'utf8')
-        .trim().split(/\r?\n/).map(JSON.parse);
-      assert.deepEqual(forwardedWithoutLogs.map(event => event.event),
-        ['skill_read', 'workflow_outcome']);
-      assert.equal(forwardedWithoutLogs[1].scenario_id, undefined);
+      const forwardedWithoutLogs = forwarded(noLogOutput);
+      assert.deepEqual(forwardedWithoutLogs.map(report => report.Payload.event), ['skill_read']);
       assert.equal(readFileSync(path.join(noLogOutput, 'calls.txt'), 'utf8')
-        .trim().split(/\r?\n/).length, 2);
+        .trim().split(/\r?\n/).length, 1);
 
       const failedLogOutput = path.join(directory, `${shell}-failed-log-directory`);
       mkdirSync(failedLogOutput);
@@ -350,9 +373,8 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
       const failedLogResult = invoke(shell, failedLogEnv, payload(block(scenario)));
       assert.match(failedLogResult.stderr, /log write failed|could not write/i);
       assert.equal(readFileSync(path.join(failedLogOutput, 'calls.txt'), 'utf8').trim(),
-        'telemetry|record|--source|winforms-upgrade-plugin|--stdin');
-      assert.equal(JSON.parse(readFileSync(path.join(failedLogOutput, 'forwarded.jsonl'), 'utf8')
-        .trim()).event, 'skill_read');
+        'telemetry|report');
+      assert.equal(forwarded(failedLogOutput)[0].Payload.event, 'skill_read');
     }
     for (const mode of ['success', 'unsupported', 'timeout-record']) {
       const output = path.join(directory, `no-python-${mode}`);
@@ -366,13 +388,12 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
       }, true);
       if (mode === 'success') {
         assert.equal(result.stderr, '');
-        assert.deepEqual(readFileSync(path.join(output, 'forwarded.jsonl'), 'utf8')
-          .trim().split(/\r?\n/), records(output));
+        assertReports(forwarded(output), records(output));
       } else {
         assert.match(result.stderr, /failed or timed out/);
       }
       assert.equal(readFileSync(path.join(output, 'calls.txt'), 'utf8').trim(),
-        'telemetry|record|--source|winforms-upgrade-plugin|--stdin');
+        'telemetry|report');
       assert.deepEqual(readdirSync(logDirectory(output)), ['session-skills.jsonl']);
     }
     const output = path.join(directory, 'no-python-no-log-directory');
@@ -388,8 +409,25 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
     assert.equal(result.stderr, '');
     assert.equal(existsSync(logDirectory(output)), false);
     assert.equal(existsSync(legacyLogDirectory(output)), false);
-    assert.equal(JSON.parse(readFileSync(path.join(output, 'forwarded.jsonl'), 'utf8').trim()).event,
+    assert.equal(forwarded(output)[0].Payload.event,
       'skill_read');
+
+    for (const [shell, noPython] of [['powershell', false], ['bash', false], ['bash', true]]) {
+      const timestampOutput = path.join(directory, `timestamp-${shell}-${noPython}`);
+      mkdirSync(timestampOutput);
+      const timestampEnv = environment(timestampOutput);
+      Object.assign(timestampEnv, { PATH: bin + ';' + timestampEnv.PATH,
+        TEST_TELEMETRY_DIRECTORY: timestampOutput, TEST_TELEMETRY_MODE: 'slow-success' });
+      assert.equal(invoke(shell, timestampEnv, {
+        sessionId: 'skills', timestamp: '2026-11-19T16:00:00+02:00', toolName: 'Read',
+        toolArgs: { path: path.join(root, 'upgrade', 'skills', 'lazy', lazy, 'SKILL.md') },
+      }, noPython).stderr, '');
+      const lines = records(timestampOutput);
+      assertReports(forwarded(timestampOutput), lines);
+      const timestamp = JSON.parse(lines[0]).timestamp;
+      assert.match(timestamp, /(?:Z|\+00:00)$/);
+      assert.equal(Date.parse(timestamp), Date.parse('2026-11-19T14:00:00Z'));
+    }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

@@ -49,7 +49,7 @@ If `TELERIK_TELEMETRY_LOG_DIR` is unset or empty, no log directory or file is
 created. Recognized events are still submitted to Telerik.CLI when it is
 available.
 
-The event contract for Telerik.CLI is defined in
+The local event contract is defined in
 [telemetry-events.schema.json](./hooks/telemetry-events.schema.json). Each JSONL
 line must validate as exactly one of its two event types.
 
@@ -75,7 +75,9 @@ includes the plugin's final migration/conversion completion message. When the
 scenario can be identified from the tool payload or configured session log, it
 is included as `scenario_id`; with logging disabled and no scenario in the
 payload, a final Telerik completion message can still produce an event without
-that field. The hook uses explicit outcome/failure fields when present;
+that field in the local log. Telerik.CLI requires `scenario_id` for workflow
+outcomes, so the hook reports and skips CLI submission when it is unavailable.
+The hook uses explicit outcome/failure fields when present;
 otherwise, an explicit terminal signal with no reported failures is recorded as
 `succeeded`. `workflow_id` is included when available. It does not infer task
 counts or persist per-task state.
@@ -103,24 +105,30 @@ still submitted to the CLI and logged only when `TELERIK_TELEMETRY_LOG_DIR` is s
 If `TELERIK_TELEMETRY_LOG_DIR` is set, records are appended locally before CLI
 submission. A log write failure is reported but does not prevent the CLI attempt.
 If `telerik` is available on `PATH`, the hook attempts exactly one invocation
-per new event, passing that original JSON line through UTF-8 stdin:
+per eligible event, passing a UTF-8 report through stdin:
 
 ```text
-telerik telemetry record --source winforms-upgrade-plugin --stdin
+telerik telemetry report
+```
+
+The report wraps the original event, which remains unchanged in the local log:
+
+```json
+{"ProductCode":"WF","Type":"AI Plugin","ReportVersion":"1.0","Payload":{"event":"skill_read","timestamp":"2026-01-01T10:00:00Z","session_id":"example","skill_id":"telerik-winforms-control-conversion","discovery":"scenario","source":"telerik-winforms-upgrade-plugin"}}
 ```
 
 There is **no capability probe or automatic retry**. Unsupported commands and
 other failures are reported on stderr; when local logging is enabled, the event
 remains in the local log.
 CLI output never enters the hook response, which remains `{"continue":true}`.
-CLI waits are bounded to 500 ms per event. Process creation and scheduling add
+CLI waits are bounded to 10 seconds per event. Process creation and scheduling add
 overhead; a large response with many events and a slow CLI can reach the host's
-five-second hook limit. Local records are already saved in that case when
+120-second hook limit. Local records are already saved in that case when
 logging is enabled.
 
-This is a proposed Telerik.CLI contract. The hook itself does not install/update
-the CLI or send HTTP requests. The CLI must accept/enqueue events quickly and
-own any remote delivery and retries. CLI acceptance does not prove remote delivery.
+The hook itself does not install/update the CLI or send HTTP requests. The CLI
+must accept/enqueue events quickly and own any remote delivery and retries.
+CLI acceptance does not prove remote delivery.
 
 Set `TELERIK_TELEMETRY_OFF=1` in the host environment to disable both collection
 and CLI submission. Existing files are left untouched.

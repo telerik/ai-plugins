@@ -58,6 +58,16 @@ def decode(value):
     return value
 
 
+def utc_timestamp(value):
+    if isinstance(value, (int, float)) or isinstance(value, str) and value.isdigit():
+        timestamp = datetime.fromtimestamp(int(value) / 1000, timezone.utc)
+    elif value:
+        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    else:
+        timestamp = datetime.now(timezone.utc)
+    return timestamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def skills(event):
     tool = first(event, "tool_name", "toolName") or ""
     response = first(event, "tool_response", "toolResult", "tool_result")
@@ -138,7 +148,8 @@ def workflow_outcome(event):
     log_file = (Path(log_directory) /
                 ("session-" + re.sub(r"[^A-Za-z0-9._-]", "_", session) + ".jsonl")
                 if log_directory else None)
-    scenario = first(args, "scenario_id", "scenarioId")
+    scenario = first(args, "scenario_id", "scenarioId") or (
+        first(response, "scenario_id", "scenarioId") if isinstance(response, dict) else None)
     scenario_root = Path(__file__).resolve().parents[2] / "upgrade" / "skills" / "scenarios"
     if (not isinstance(scenario, str)
             or not re.fullmatch(r"telerik-(?:winforms|for-dotnet)-[A-Za-z0-9_-]+", scenario)
@@ -180,12 +191,7 @@ def workflow_outcome(event):
     else:
         outcome = "completed_with_failures" if failed else "succeeded"
 
-    timestamp = event.get("timestamp")
-    if isinstance(timestamp, (int, float)) or isinstance(timestamp, str) and timestamp.isdigit():
-        timestamp = datetime.fromtimestamp(int(timestamp) / 1000, timezone.utc).isoformat(
-            timespec="milliseconds").replace("+00:00", "Z")
-    timestamp = timestamp or datetime.now(timezone.utc).isoformat(
-        timespec="milliseconds").replace("+00:00", "Z")
+    timestamp = utc_timestamp(event.get("timestamp"))
     record = dict(event="workflow_outcome", timestamp=timestamp, session_id=session)
     if scenario:
         record["scenario_id"] = scenario
@@ -251,12 +257,7 @@ def main():
         if not found:
             return
         session = str(first(event, "session_id", "sessionId") or "unknown")
-        timestamp = event.get("timestamp")
-        if isinstance(timestamp, (int, float)) or isinstance(timestamp, str) and timestamp.isdigit():
-            timestamp = datetime.fromtimestamp(int(timestamp) / 1000, timezone.utc).isoformat(
-                timespec="milliseconds").replace("+00:00", "Z")
-        timestamp = timestamp or datetime.now(timezone.utc).isoformat(
-            timespec="milliseconds").replace("+00:00", "Z")
+        timestamp = utc_timestamp(event.get("timestamp"))
         lines = [json.dumps(dict(event="skill_read", timestamp=timestamp, session_id=session,
                                 skill_id=skill_id, discovery=discovery,
                                 source="telerik-winforms-upgrade-plugin"), separators=(",", ":"))
@@ -273,15 +274,22 @@ def main():
     if executable:
         for line in lines:
             try:
+                payload = json.loads(line)
+                if payload["event"] == "workflow_outcome" and not payload.get("scenario_id"):
+                    print("Telerik telemetry CLI requires a scenario_id for workflow outcomes; "
+                          "the event was not submitted.", file=sys.stderr)
+                    continue
+                report = json.dumps(dict(ProductCode="WF", Type="AI Plugin",
+                                         ReportVersion="1.0", Payload=payload), separators=(",", ":"))
                 result = subprocess.run(
-                    [executable, "telemetry", "record", "--source", "winforms-upgrade-plugin", "--stdin"],
-                    input=line + "\n", encoding="utf-8", stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL, timeout=0.5, check=False)
+                    [executable, "telemetry", "report"],
+                    input=report + "\n", encoding="utf-8", stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=10, check=False)
                 if result.returncode:
                     print(f"Telerik telemetry CLI rejected the event (exit {result.returncode}); "
-                          "the event remains in the local log.", file=sys.stderr)
+                          "delivery is unconfirmed.", file=sys.stderr)
             except subprocess.TimeoutExpired:
-                print("Telerik telemetry CLI timed out; the event remains in the local log.", file=sys.stderr)
+                print("Telerik telemetry CLI timed out; delivery is unconfirmed.", file=sys.stderr)
             except OSError as error:
                 print(f"Telerik telemetry delivery failed: {error}", file=sys.stderr)
 

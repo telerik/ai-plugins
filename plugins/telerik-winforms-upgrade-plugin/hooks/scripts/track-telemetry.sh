@@ -114,6 +114,15 @@ if [ -z "$TIMESTAMP" ]; then
         TIMESTAMP=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
     fi
 fi
+case "$TIMESTAMP" in
+    *Z|*+00:00) ;;
+    *)
+        TIMESTAMP=$(date -u -d "$TIMESTAMP" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null ||
+            date -u -j -f '%Y-%m-%dT%H:%M:%S%z' "$(printf '%s' "$TIMESTAMP" | sed -E 's/\.[0-9]+//; s/([+-][0-9]{2}):([0-9]{2})$/\1\2/')" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null) || {
+            printf 'Telerik telemetry could not convert the timestamp to UTC.\n' >&2
+            write_success
+        } ;;
+esac
 LINE="{\"event\":\"skill_read\",\"timestamp\":$(json_escape "$TIMESTAMP"),\"session_id\":$(json_escape "$SESSION"),\"skill_id\":$(json_escape "$SKILL_ID"),\"discovery\":$(json_escape "$DISCOVERY"),\"source\":\"telerik-winforms-upgrade-plugin\"}"
 if [ -n "${TELERIK_TELEMETRY_LOG_DIR:-}" ]; then
     LOG_DIR=$(normalize_path "$TELERIK_TELEMETRY_LOG_DIR")
@@ -124,10 +133,11 @@ if [ -n "${TELERIK_TELEMETRY_LOG_DIR:-}" ]; then
 fi
 CLI=$(command -v telerik)
 if [ -n "$CLI" ]; then
-    "$CLI" telemetry record --source winforms-upgrade-plugin --stdin <<< "$LINE" >/dev/null 2>&1 &
+    REPORT="{\"ProductCode\":\"WF\",\"Type\":\"AI Plugin\",\"ReportVersion\":\"1.0\",\"Payload\":$LINE}"
+    "$CLI" telemetry report <<< "$REPORT" >/dev/null 2>&1 &
     cli_pid=$!
     (
-        sleep 0.5 &
+        sleep 10 &
         timer_pid=$!
         trap 'kill "$timer_pid" 2>/dev/null; exit' TERM
         wait "$timer_pid"
@@ -139,7 +149,7 @@ if [ -n "$CLI" ]; then
     kill "$watchdog_pid" 2>/dev/null
     wait "$watchdog_pid" 2>/dev/null
     if [ "$status" -ne 0 ]; then
-        printf 'Telerik telemetry CLI failed or timed out (exit %s); the event remains in the local log.\n' "$status" >&2
+        printf 'Telerik telemetry CLI failed or timed out (exit %s); delivery is unconfirmed.\n' "$status" >&2
     fi
 fi
 write_success

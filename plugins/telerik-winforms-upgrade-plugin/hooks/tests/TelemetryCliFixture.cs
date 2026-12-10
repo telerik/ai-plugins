@@ -12,11 +12,10 @@ public static class TelemetryCliFixture
         File.AppendAllText(Path.Combine(directory, "calls.txt"),
             string.Join("|", args) + "\n", new UTF8Encoding(false));
         Console.WriteLine("CLI output must not enter the hook response.");
-        if (args.Length != 5 || args[0] != "telemetry" || args[1] != "record"
-            || args[2] != "--source" || args[3] != "winforms-upgrade-plugin"
-            || args[4] != "--stdin") return 4;
+        if (args.Length != 2 || args[0] != "telemetry" || args[1] != "report") return 4;
         if (mode == "unsupported") return 2;
-        if (mode == "timeout-record") Thread.Sleep(10000);
+        if (mode == "timeout-record") Thread.Sleep(20000);
+        if (mode == "slow-success") Thread.Sleep(1500);
         if (mode == "failure")
         {
             Console.Error.WriteLine("CLI error must not enter the hook response.");
