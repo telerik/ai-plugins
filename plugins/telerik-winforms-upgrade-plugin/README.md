@@ -72,11 +72,12 @@ Unrelated tools, Microsoft/WPF skills, and failed instruction responses are igno
 The workflow hook only examines `Upgrade-complete_task` responses. It emits
 `workflow_outcome` when the response explicitly reports all tasks complete or
 includes the plugin's final migration/conversion completion message. When the
-scenario can be identified from the tool payload or configured session log, it
-is included as `scenario_id`; with logging disabled and no scenario in the
-payload, a final Telerik completion message can still produce an event without
-that field in the local log. Telerik.CLI requires `scenario_id` for workflow
-outcomes, so the hook reports and skips CLI submission when it is unavailable.
+scenario can be identified from the tool arguments, response (including
+`structuredContent`), or configured session log, it is included as
+`scenario_id`. Without a scenario, a final Telerik WinForms completion message
+or an explicit `source: telerik-winforms-upgrade-plugin` in the response can
+still produce and submit an event without that field. Older CLI versions that
+require `scenario_id` reject such events; the hook reports the rejection.
 The hook uses explicit outcome/failure fields when present;
 otherwise, an explicit terminal signal with no reported failures is recorded as
 `succeeded`. `workflow_id` is included when available. It does not infer task

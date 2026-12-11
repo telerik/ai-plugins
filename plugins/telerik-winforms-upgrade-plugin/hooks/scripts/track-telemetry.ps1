@@ -122,11 +122,6 @@ function Write-Records {
 
 function Send-Record {
     param([string]$Executable, [string]$Line)
-    $payload = ConvertFrom-Json -InputObject $Line
-    if ($payload.event -eq 'workflow_outcome' -and -not $payload.scenario_id) {
-        [Console]::Error.WriteLine('Telerik telemetry CLI requires a scenario_id for workflow outcomes; the event was not submitted.')
-        return
-    }
     $report = '{"ProductCode":"WF","Type":"AI Plugin","ReportVersion":"1.0","Payload":' + $Line + '}'
     $process = [Diagnostics.Process]::new()
     $started = $false
@@ -186,7 +181,7 @@ function Get-WorkflowOutcome {
 
     $serialized = ConvertTo-Json -InputObject $response -Depth 100 -Compress
     $text = (Get-ResponseText $response) -join "`n"
-    $completionMessage = $text -match '(?i)\bTelerik\b.{0,160}\b(?:migration|conversion|version upgrade|licensing)\s+complete\b'
+    $completionMessage = $text -match '(?i)\bTelerik\s+WinForms\b.{0,160}\b(?:migration|conversion|version upgrade|licensing)\s+complete\b'
     $terminal = $completionMessage -or
         $serialized -match '(?i)"(?:allTasksComplete|all_tasks_complete)"\s*:\s*["'']?true\b' -or
         $text -match '(?i)["'']?(?:allTasksComplete|all_tasks_complete)["'']?\s*:\s*["'']?true\b'
@@ -196,11 +191,19 @@ function Get-WorkflowOutcome {
     if (-not $session) { $session = 'unknown' }
     $pluginRoot = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { $env:CLAUDE_PLUGIN_ROOT }
     $scenarioRoot = if ($pluginRoot) { Join-Path $pluginRoot 'upgrade\skills\scenarios' } else { $null }
+    $structured = Get-FirstValue $response @('structuredContent', 'structured_content')
+    $source = Get-FirstValue $response @('source')
+    if (-not $source) { $source = Get-FirstValue $structured @('source') }
+    if ($source -match '^telerik-.*-upgrade-plugin$' -and
+        $source -cne 'telerik-winforms-upgrade-plugin') { return }
     $scenario = Get-FirstValue $arguments @('scenario_id', 'scenarioId')
     if (-not $scenario) { $scenario = Get-FirstValue $response @('scenario_id', 'scenarioId') }
+    if (-not $scenario) {
+        $scenario = Get-FirstValue $structured @('scenario_id', 'scenarioId')
+    }
     if ($scenario -and ($scenario -notmatch '^telerik-(winforms|for-dotnet)-[A-Za-z0-9_-]+$' -or
         $scenarioRoot -and -not [IO.File]::Exists((Join-Path $scenarioRoot "$scenario\SKILL.md")))) {
-        $scenario = $null
+        return
     }
     if (-not $scenario -and $env:TELERIK_TELEMETRY_LOG_DIR) {
         $safeSession = $session -replace '[^A-Za-z0-9._-]', '_'
@@ -222,7 +225,8 @@ function Get-WorkflowOutcome {
             } finally { if ($reader) { $reader.Dispose() } }
         }
     }
-    if (-not $scenario -and -not $completionMessage) { return }
+    if (-not $scenario -and -not $completionMessage -and
+        $source -cne 'telerik-winforms-upgrade-plugin') { return }
 
     $failed = $arguments.failed -eq $true
     if ($serialized -match '(?i)"failed"\s*:\s*true|"(?:failedTasks|failed_tasks)"\s*:\s*[1-9]\d*') { $failed = $true }
@@ -239,8 +243,8 @@ function Get-WorkflowOutcome {
     } elseif ($failed) { 'completed_with_failures' } else { 'succeeded' }
 
     $timestamp = Get-FirstValue $InputData @('timestamp')
+    $milliseconds = 0L
     if ($null -eq $timestamp) { $timestamp = [DateTimeOffset]::UtcNow }
-    else { $milliseconds = 0L }
     if ($null -ne $timestamp -and [long]::TryParse([string]$timestamp, [ref]$milliseconds)) {
         $timestamp = [DateTimeOffset]::FromUnixTimeMilliseconds($milliseconds)
     } elseif ($timestamp -isnot [DateTimeOffset]) {

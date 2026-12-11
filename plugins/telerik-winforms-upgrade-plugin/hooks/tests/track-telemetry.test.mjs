@@ -241,6 +241,52 @@ for (const shell of ['powershell', 'bash']) {
       const failed = records(directory, 'failed-workflow');
       assert.equal(JSON.parse(failed[0]).outcome, 'completed_with_failures');
       assert.equal(JSON.parse(failed[0]).event, 'workflow_outcome');
+
+      const noTimestamp = outcomePayload('no-timestamp', {
+        toolArgs: { scenarioId: scenario },
+      });
+      delete noTimestamp.timestamp;
+      const before = Date.now();
+      assert.equal(invoke(shell, env, noTimestamp, false, 1).stderr, '');
+      const generatedTimestamp = JSON.parse(records(directory, 'no-timestamp')[0]).timestamp;
+      assert.ok(Date.parse(generatedTimestamp) >= before && Date.parse(generatedTimestamp) <= Date.now());
+      assert.match(generatedTimestamp, /(?:Z|\+00:00)$/);
+
+      assert.equal(invoke(shell, env, outcomePayload('structured-scenario', {
+        toolResult: { resultType: 'success',
+          structuredContent: { allTasksComplete: true, scenarioId: scenario } },
+      }), false, 1).stderr, '');
+      assert.equal(JSON.parse(records(directory, 'structured-scenario')[0]).scenario_id, scenario);
+
+      assert.equal(invoke(shell, env, outcomePayload('marked-no-scenario', {
+        toolResult: { resultType: 'success', structuredContent: {
+          allTasksComplete: true, source: 'telerik-winforms-upgrade-plugin',
+        } },
+      }), false, 1).stderr, '');
+      const marked = JSON.parse(records(directory, 'marked-no-scenario')[0]);
+      assert.equal(marked.event, 'workflow_outcome');
+      assert.equal(marked.scenario_id, undefined);
+
+      for (const input of [
+        outcomePayload('unrelated', {
+          toolResult: { resultType: 'success', structuredContent: { allTasksComplete: true } },
+        }),
+        outcomePayload('unrelated', {
+          toolResult: { resultType: 'success', content: [{ text: 'Telerik WPF licensing complete' }] },
+        }),
+        outcomePayload('skills', {
+          toolArgs: { scenarioId: 'telerik-wpf-licensing' },
+          toolResult: { resultType: 'success', content: [{ text: 'Telerik WPF licensing complete' }] },
+        }),
+        outcomePayload('skills', {
+          toolResult: { resultType: 'success', structuredContent: {
+            allTasksComplete: true, source: 'telerik-wpf-upgrade-plugin',
+          } },
+        }),
+      ]) assert.equal(invoke(shell, env, input, false, 1).stderr, '');
+      assert.equal(existsSync(logPath(directory, 'unrelated')), false);
+      assert.equal(records(directory).length, 3,
+        'An explicit unrelated scenario must not reuse a prior WinForms scenario');
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 }
@@ -322,10 +368,34 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
           { text: 'Telerik WinForms Assembly-to-NuGet Migration complete' },
         ] },
       }), false, 1);
-      assert.match(missingScenario.stderr, /requires a scenario_id/);
-      assert.equal(JSON.parse(records(outcomeDirectory, 'no-scenario')[0]).event, 'workflow_outcome');
-      assert.equal(readFileSync(path.join(outcomeDirectory, 'calls.txt'), 'utf8').trim(),
-        'telemetry|report');
+      assert.equal(missingScenario.stderr, '');
+      const missingLine = records(outcomeDirectory, 'no-scenario')[0];
+      assert.equal(JSON.parse(missingLine).event, 'workflow_outcome');
+      assert.equal(JSON.parse(missingLine).scenario_id, undefined);
+      assertReports(forwarded(outcomeDirectory), [outcomeLine, missingLine]);
+
+      const marked = invoke(shell, outcomeEnv, outcomePayload('marked-no-scenario', {
+        toolResult: { resultType: 'success', structuredContent: {
+          allTasksComplete: true, source: 'telerik-winforms-upgrade-plugin',
+        } },
+      }), false, 1);
+      assert.equal(marked.stderr, '');
+      const markedLine = records(outcomeDirectory, 'marked-no-scenario')[0];
+      assert.equal(JSON.parse(markedLine).event, 'workflow_outcome');
+      assert.equal(JSON.parse(markedLine).scenario_id, undefined);
+      assertReports(forwarded(outcomeDirectory), [outcomeLine, missingLine, markedLine]);
+
+      outcomeEnv.TEST_TELEMETRY_MODE = 'failure';
+      const rejected = invoke(shell, outcomeEnv, outcomePayload('rejected-no-scenario', {
+        toolResult: { resultType: 'success', content: [
+          { text: 'Telerik WinForms licensing complete' },
+        ] },
+      }), false, 1);
+      assert.match(rejected.stderr, /rejected/);
+      assert.equal(JSON.parse(records(outcomeDirectory, 'rejected-no-scenario')[0]).scenario_id, undefined);
+      assert.equal(readFileSync(path.join(outcomeDirectory, 'calls.txt'), 'utf8')
+        .trim().split(/\r?\n/).length, 4);
+      outcomeEnv.TEST_TELEMETRY_MODE = 'success';
 
       assert.equal(invoke(shell, outcomeEnv, outcomePayload('response-scenario', {
         timestamp: '2026-11-19T16:00:00+02:00',
@@ -333,10 +403,26 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
           structuredContent: { allTasksComplete: true } },
       }), false, 1).stderr, '');
       const responseLine = records(outcomeDirectory, 'response-scenario')[0];
-      assertReports(forwarded(outcomeDirectory), [outcomeLine, responseLine]);
+      assertReports(forwarded(outcomeDirectory), [outcomeLine, missingLine, markedLine, responseLine]);
       assert.equal(JSON.parse(responseLine).scenario_id, scenario);
       assert.match(JSON.parse(responseLine).timestamp, /(?:Z|\+00:00)$/);
       assert.equal(Date.parse(JSON.parse(responseLine).timestamp), Date.parse('2026-11-19T14:00:00Z'));
+
+      const structuredEnv = environment(path.join(directory, `${shell}-structured-no-log`));
+      delete structuredEnv.TELERIK_TELEMETRY_LOG_DIR;
+      Object.assign(structuredEnv, { PATH: bin + ';' + structuredEnv.PATH,
+        TEST_TELEMETRY_DIRECTORY: outcomeDirectory, TEST_TELEMETRY_MODE: 'success' });
+      const structuredWithoutTimestamp = outcomePayload('structured-no-log', {
+        toolResult: { resultType: 'success',
+          structuredContent: { allTasksComplete: true, scenario_id: scenario } },
+      });
+      delete structuredWithoutTimestamp.timestamp;
+      const before = Date.now();
+      assert.equal(invoke(shell, structuredEnv, structuredWithoutTimestamp, false, 1).stderr, '');
+      const forwardedWithoutTimestamp = forwarded(outcomeDirectory).at(-1).Payload;
+      assert.equal(forwardedWithoutTimestamp.scenario_id, scenario);
+      assert.ok(Date.parse(forwardedWithoutTimestamp.timestamp) >= before &&
+        Date.parse(forwardedWithoutTimestamp.timestamp) <= Date.now());
 
       const noLogOutput = path.join(directory, `${shell}-no-log-directory`);
       mkdirSync(noLogOutput);
@@ -345,19 +431,21 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
       Object.assign(noLogEnv, { PATH: bin + ';' + noLogEnv.PATH,
         TEST_TELEMETRY_DIRECTORY: noLogOutput, TEST_TELEMETRY_MODE: 'success' });
       assert.equal(invoke(shell, noLogEnv, payload(block(scenario))).stderr, '');
-      assert.match(invoke(shell, noLogEnv, outcomePayload('skills', {
+      assert.equal(invoke(shell, noLogEnv, outcomePayload('skills', {
         toolArgs: { taskId: '03-solution-restore-build', failed: false },
         toolResult: { resultType: 'success', content: [
           { text: 'Telerik WinForms Assembly-to-NuGet Migration complete' },
         ] },
-      }), false, 1).stderr, /requires a scenario_id/);
+      }), false, 1).stderr, '');
       assert.equal(existsSync(logDirectory(noLogOutput)), false,
         'CLI delivery must not imply local file logging');
       assert.equal(existsSync(legacyLogDirectory(noLogOutput)), false);
       const forwardedWithoutLogs = forwarded(noLogOutput);
-      assert.deepEqual(forwardedWithoutLogs.map(report => report.Payload.event), ['skill_read']);
+      assert.deepEqual(forwardedWithoutLogs.map(report => report.Payload.event),
+        ['skill_read', 'workflow_outcome']);
+      assert.equal(forwardedWithoutLogs[1].Payload.scenario_id, undefined);
       assert.equal(readFileSync(path.join(noLogOutput, 'calls.txt'), 'utf8')
-        .trim().split(/\r?\n/).length, 1);
+        .trim().split(/\r?\n/).length, 2);
 
       const failedLogOutput = path.join(directory, `${shell}-failed-log-directory`);
       mkdirSync(failedLogOutput);

@@ -133,7 +133,7 @@ def workflow_outcome(event):
     text = "\n".join(response_text(response))
     payload_json = json.dumps(response, ensure_ascii=False, separators=(",", ":"))
     completion_message = bool(re.search(
-        r"(?i)\bTelerik\b.{0,160}\b(?:migration|conversion|version upgrade|licensing)\s+complete\b",
+        r"(?i)\bTelerik\s+WinForms\b.{0,160}\b(?:migration|conversion|version upgrade|licensing)\s+complete\b",
         text,
     ))
     terminal = completion_message or bool(re.search(
@@ -148,13 +148,21 @@ def workflow_outcome(event):
     log_file = (Path(log_directory) /
                 ("session-" + re.sub(r"[^A-Za-z0-9._-]", "_", session) + ".jsonl")
                 if log_directory else None)
+    structured = first(response, "structuredContent", "structured_content") if isinstance(response, dict) else None
+    source = (first(response, "source") if isinstance(response, dict) else None) or (
+        first(structured, "source") if isinstance(structured, dict) else None)
+    if (isinstance(source, str) and re.fullmatch(r"telerik-.*-upgrade-plugin", source, re.I)
+            and source != "telerik-winforms-upgrade-plugin"):
+        return None
     scenario = first(args, "scenario_id", "scenarioId") or (
         first(response, "scenario_id", "scenarioId") if isinstance(response, dict) else None)
+    if not scenario and isinstance(structured, dict):
+        scenario = first(structured, "scenario_id", "scenarioId")
     scenario_root = Path(__file__).resolve().parents[2] / "upgrade" / "skills" / "scenarios"
-    if (not isinstance(scenario, str)
+    if scenario and (not isinstance(scenario, str)
             or not re.fullmatch(r"telerik-(?:winforms|for-dotnet)-[A-Za-z0-9_-]+", scenario)
             or not (scenario_root / scenario / "SKILL.md").is_file()):
-        scenario = None
+        return None
     if not scenario and log_file and log_file.exists():
         try:
             with log_file.open(encoding="utf-8-sig") as source:
@@ -171,7 +179,7 @@ def workflow_outcome(event):
                         scenario = skill
         except OSError as error:
             print(f"Telerik telemetry log read failed: {error}", file=sys.stderr)
-    if not scenario and not completion_message:
+    if not scenario and not completion_message and source != "telerik-winforms-upgrade-plugin":
         return None
 
     match = re.search(r'"(?:workflowOutcome|workflow_outcome|outcome)"\s*:\s*"([^"]+)"',
@@ -275,10 +283,6 @@ def main():
         for line in lines:
             try:
                 payload = json.loads(line)
-                if payload["event"] == "workflow_outcome" and not payload.get("scenario_id"):
-                    print("Telerik telemetry CLI requires a scenario_id for workflow outcomes; "
-                          "the event was not submitted.", file=sys.stderr)
-                    continue
                 report = json.dumps(dict(ProductCode="WF", Type="AI Plugin",
                                          ReportVersion="1.0", Payload=payload), separators=(",", ":"))
                 result = subprocess.run(
