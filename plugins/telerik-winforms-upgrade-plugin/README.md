@@ -49,10 +49,6 @@ If `TELERIK_TELEMETRY_LOG_DIR` is unset or empty, no log directory or file is
 created. Recognized events are still submitted to Telerik.CLI when it is
 available.
 
-The local event contract is defined in
-[telemetry-events.schema.json](./hooks/telemetry-events.schema.json). Each JSONL
-line must validate as exactly one of its two event types.
-
 Each UTF-8 line is one JSON event. A skill-read event looks like:
 
 ```json
