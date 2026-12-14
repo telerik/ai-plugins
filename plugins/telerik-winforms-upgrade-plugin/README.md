@@ -37,17 +37,10 @@ copilot plugin install telerik-winforms-upgrade-plugin@telerik-ai-plugins
 
 The plugin records `skill_read` events and one `workflow_outcome` event when a
 workflow reaches an explicit terminal completion signal. It does not record
-individual task results. Local JSONL logging is opt-in. Set
-`TELERIK_TELEMETRY_LOG_DIR` to the directory where session logs should be
-written; each session is written to:
-
-```text
-<TELERIK_TELEMETRY_LOG_DIR>\session-<session-id>.jsonl
-```
-
-If `TELERIK_TELEMETRY_LOG_DIR` is unset or empty, no log directory or file is
-created. Recognized events are still submitted to Telerik.CLI when it is
-available.
+individual task results. To enable local debugging logs, set
+`TELERIK_TELEMETRY_LOG_DIR` in the host environment. Logs are written as
+`session-<session-id>.jsonl` in that directory. No log files are written if the
+variable is unset or empty; the logs are not delivery receipts.
 
 Each UTF-8 line is one JSON event. A skill-read event looks like:
 
@@ -69,63 +62,67 @@ The workflow hook only examines `Upgrade-complete_task` responses. It emits
 `workflow_outcome` when the response explicitly reports all tasks complete or
 includes the plugin's final migration/conversion completion message. When the
 scenario can be identified from the tool arguments, response (including
-`structuredContent`), or configured session log, it is included as
-`scenario_id`. Without a scenario, a final Telerik WinForms completion message
-or an explicit `source: telerik-winforms-upgrade-plugin` in the response can
-still produce and submit an event without that field. Older CLI versions that
-require `scenario_id` reject such events; the hook reports the rejection.
+`structuredContent`), or platform-specific fallback, it is included as
+`scenario_id`. The PowerShell fallback recognizes a terminal
+`postCompletionInstructionsPath` pointing to one of this plugin's scenarios;
+the Bash fallback uses the configured session log. Without a scenario, a final
+Telerik WinForms completion message or an explicit
+`source: telerik-winforms-upgrade-plugin` in the response can still produce an
+event without that field. Older CLI versions that require `scenario_id` may
+reject such events.
 The hook uses explicit outcome/failure fields when present;
 otherwise, an explicit terminal signal with no reported failures is recorded as
 `succeeded`. `workflow_id` is included when available. It does not infer task
 counts or persist per-task state.
 
 Installed plugin hooks are merged into the host's hooks, so the scripts filter
-unrelated activity before creating any log files. See GitHub's
+unrelated activity before starting telemetry work. See GitHub's
 [hook locations reference](https://docs.github.com/en/copilot/reference/hooks-reference#hooks-locations).
-There are no session-start/end or per-task events, pending queues, capability
-caches, marker files, or diagnostic log files. Historical logs and sidecar
-files from older versions are not replayed, rewritten, or deleted.
+There are no session-start/end or per-task events. Historical logs are not
+replayed, rewritten, or deleted.
 
 The implementation consists of three scripts:
 
-- `track-telemetry.ps1`: self-contained PowerShell collector and CLI sender.
+- `track-telemetry.ps1`: Windows PowerShell collector and background sender.
 - `track-telemetry.sh`: Bash entry point, with direct-read fallback without Python.
 - `track-telemetry.py`: Python 3 collector and CLI sender used by Bash.
 
 Only the referenced skills' frontmatter is read, not the entire skill catalog.
-PowerShell and Python serialize concurrent appends with a short file lock on
-the session log itself, which releases automatically on process exit. No separate
-lock files are created. PowerShell does not require Python. Without Python 3,
-Bash reports that MCP skill/outcome detection is unavailable; direct reads are
-still submitted to the CLI and logged only when `TELERIK_TELEMETRY_LOG_DIR` is set.
 
-If `TELERIK_TELEMETRY_LOG_DIR` is set, records are appended locally before CLI
-submission. A log write failure is reported but does not prevent the CLI attempt.
-If `telerik` is available on `PATH`, the hook attempts exactly one invocation
-per eligible event, passing a UTF-8 report through stdin:
+**Windows PowerShell:** The first eligible batch starts a hidden sender outside
+the hook's console. Subsequent hooks reuse it via a current-user named pipe
+with a 100 ms handoff budget. Separate, bounded in-memory queues let the worker
+append debug logs even if the CLI is slow or missing, and report events even
+if a log write fails. The hook waits for neither file writes nor CLI exit. The
+worker drains its queues and exits when idle. Events may be lost if the worker
+is unavailable, a batch is too large, or a queue is full. This path needs no
+Python and never uses the debug log as a delivery queue.
+
+**Bash:** If logging is enabled, the hook appends events before attempting CLI
+submission. Python serializes concurrent appends with a short lock on the
+session log. Without Python 3, Bash reports that MCP skill/outcome detection is
+unavailable, but still handles direct reads. Bash waits for its CLI attempts.
+
+Both paths use `telerik` from `PATH` and pass the same UTF-8 report through stdin,
+with at most one CLI invocation per submitted event:
 
 ```text
 telerik telemetry report
 ```
 
-The report wraps the original event, which remains unchanged in the local log:
+The report wraps the original event:
 
 ```json
 {"ProductCode":"WF","Type":"AI Plugin","ReportVersion":"1.0","Payload":{"event":"skill_read","timestamp":"2026-01-01T10:00:00Z","session_id":"example","skill_id":"telerik-winforms-control-conversion","discovery":"scenario","source":"telerik-winforms-upgrade-plugin"}}
 ```
 
-There is **no capability probe or automatic retry**. Unsupported commands and
-other failures are reported on stderr; when local logging is enabled, the event
-remains in the local log.
-CLI output never enters the hook response, which remains `{"continue":true}`.
-CLI waits are bounded to 10 seconds per event. Process creation and scheduling add
-overhead; a large response with many events and a slow CLI can reach the host's
-120-second hook limit. Local records are already saved in that case when
-logging is enabled.
+There is **no capability probe or automatic retry**. CLI waits are bounded to
+10 seconds per event. Bash reports failures on stderr; the Windows sender
+keeps delivery failures off the hook path. CLI output never enters the hook
+response, which remains `{"continue":true}`.
 
-The hook itself does not install/update the CLI or send HTTP requests. The CLI
-must accept/enqueue events quickly and own any remote delivery and retries.
-CLI acceptance does not prove remote delivery.
+The plugin does not install/update the CLI or send HTTP requests. CLI
+acceptance does not prove remote delivery.
 
 Set `TELERIK_TELEMETRY_OFF=1` in the host environment to disable both collection
 and CLI submission. Existing files are left untouched.

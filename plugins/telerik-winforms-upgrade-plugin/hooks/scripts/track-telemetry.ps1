@@ -1,6 +1,8 @@
-param([string]$Event = 'skill_read')
+param([string]$Event = 'skill_read', [switch]$Sender)
 
 $ErrorActionPreference = 'Stop'
+$batchLimit = 8192
+$queueCapacity = 32
 
 function Get-FirstValue {
     param([AllowNull()][object]$Object, [string[]]$Names)
@@ -98,26 +100,36 @@ function Get-Skills {
     }
 }
 
-function Write-Records {
-    param([string]$Path, [string[]]$Lines)
-    $stream = [IO.File]::Open($Path, [IO.FileMode]::OpenOrCreate,
-        [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+function Send-PipeBatch {
+    param([string]$Name, [byte[]]$Bytes, [int]$Timeout = 100)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $options = [IO.Pipes.PipeOptions]::Asynchronous
+    $pipe = if ($PSVersionTable.PSEdition -eq 'Core') {
+        [IO.Pipes.NamedPipeClientStream]::new('.', $Name, 'InOut',
+            ($options -bor [IO.Pipes.PipeOptions]::CurrentUserOnly), 'Identification')
+    } else {
+        $rights = [IO.Pipes.PipeAccessRights]::ReadWrite -bor [IO.Pipes.PipeAccessRights]::ReadPermissions
+        [IO.Pipes.NamedPipeClientStream]::new('.', $Name, $rights, $options, 'Identification', 'None')
+    }
+    $connected = $false
     try {
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        while ($true) {
-            try { $stream.Lock(0, 1); break }
-            catch [IO.IOException] {
-                if ($timer.ElapsedMilliseconds -ge 250) { throw }
-                Start-Sleep -Milliseconds 10
-            }
+        $pipe.Connect([Math]::Max(0, $Timeout - [int]$timer.ElapsedMilliseconds))
+        $connected = $true
+        if ($PSVersionTable.PSEdition -ne 'Core') {
+            $owner = $pipe.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier])
+            if ($owner -ne [Security.Principal.WindowsIdentity]::GetCurrent().User) { return 'dropped' }
         }
-        try {
-            [void]$stream.Seek(0, [IO.SeekOrigin]::End)
-            $bytes = [Text.Encoding]::UTF8.GetBytes(($Lines -join "`n") + "`n")
-            $stream.Write($bytes, 0, $bytes.Length)
-            $stream.Flush()
-        } finally { $stream.Unlock(0, 1) }
-    } finally { $stream.Dispose() }
+        $write = $pipe.WriteAsync($Bytes, 0, $Bytes.Length)
+        if ($write.Wait([Math]::Max(0, $Timeout - [int]$timer.ElapsedMilliseconds))) {
+            $ack = [byte[]]::new(1)
+            $read = $pipe.ReadAsync($ack, 0, 1)
+            if ($read.Wait([Math]::Max(0, $Timeout - [int]$timer.ElapsedMilliseconds)) -and
+                $read.Result -eq 1 -and $ack[0] -eq 1) { return 'accepted' }
+        }
+    } catch {
+        # A failed or ambiguous handoff after connecting must not be sent again.
+    } finally { $pipe.Dispose() }
+    if ($connected) { 'dropped' } else { 'unavailable' }
 }
 
 function Send-Record {
@@ -148,10 +160,8 @@ function Send-Record {
         $write = $process.StandardInput.BaseStream.WriteAsync($bytes, 0, $bytes.Length)
         $written = $write.Wait(10000)
         if ($written) { $process.StandardInput.BaseStream.Close() }
-        if (-not $written -or -not $process.WaitForExit([Math]::Max(0, 10000 - [int]$timer.ElapsedMilliseconds))) {
-            [Console]::Error.WriteLine('Telerik telemetry CLI timed out; delivery is unconfirmed.')
-        } elseif ($process.ExitCode -ne 0) {
-            [Console]::Error.WriteLine("Telerik telemetry CLI rejected the event (exit $($process.ExitCode)); delivery is unconfirmed.")
+        if ($written) {
+            [void]$process.WaitForExit([Math]::Max(0, 10000 - [int]$timer.ElapsedMilliseconds))
         }
     } finally {
         if ($started) {
@@ -161,6 +171,187 @@ function Send-Record {
         }
         $process.Dispose()
     }
+}
+
+function Write-LogRecord {
+    param([string]$Directory, [string]$Line)
+    $record = ConvertFrom-Json -InputObject $Line
+    $session = ([string]$record.session_id) -replace '[^A-Za-z0-9._-]', '_'
+    if (-not $session) { $session = 'unknown' }
+    [void][IO.Directory]::CreateDirectory($Directory)
+    $path = [IO.Path]::Combine($Directory, "session-$session.jsonl")
+    $stream = [IO.File]::Open($path, 'OpenOrCreate', 'Write', 'ReadWrite')
+    try {
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while ($true) {
+            try { $stream.Lock(0, 1); break }
+            catch [IO.IOException] {
+                if ($timer.ElapsedMilliseconds -ge 250) { throw }
+                Start-Sleep -Milliseconds 10
+            }
+        }
+        try {
+            [void]$stream.Seek(0, 'End')
+            $bytes = [Text.Encoding]::UTF8.GetBytes($Line + "`n")
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush()
+        } finally { $stream.Unlock(0, 1) }
+    } finally { $stream.Dispose() }
+}
+
+function Add-TelemetryBatch {
+    param([hashtable[]]$Workers, [string[]]$Lines)
+    $accepted = $false
+    foreach ($worker in $Workers) {
+        $queue = $worker.Queue
+        if ($Lines.Count -gt ($queue.BoundedCapacity - $queue.Count)) { continue }
+        foreach ($line in $Lines) { [void]$queue.TryAdd($line) }
+        $accepted = $true
+    }
+    $accepted
+}
+
+function Start-TelemetrySender {
+    param([string]$Name, [string]$Executable, [string]$LogDirectory, [string]$Batch)
+    $mutex = [Threading.Mutex]::new($false, "Local\$Name")
+    $ownsMutex = $false
+    try {
+        try { $ownsMutex = $mutex.WaitOne(0) }
+        catch [Threading.AbandonedMutexException] { $ownsMutex = $true }
+        if (-not $ownsMutex) {
+            [void](Send-PipeBatch $Name ([Text.Encoding]::UTF8.GetBytes($Batch)) 2000)
+            return
+        }
+
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $acl = [IO.Pipes.PipeSecurity]::new()
+        $acl.SetOwner($sid)
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new($sid, 'FullControl', 'Allow'))
+        $pipe = [IO.Pipes.NamedPipeServerStream]::new($Name, 'InOut', 1, 'Message',
+            'Asynchronous', $batchLimit, $batchLimit, $acl)
+        $workers = @()
+        try {
+            foreach ($sink in @(
+                @{ Target = $Executable; Action = ${function:Send-Record} },
+                @{ Target = $LogDirectory; Action = ${function:Write-LogRecord} }
+            )) {
+                if (-not $sink.Target) { continue }
+                $worker = @{
+                    Queue = [Collections.Concurrent.BlockingCollection[string]]::new($queueCapacity)
+                    Runspace = [PowerShell]::Create()
+                }
+                $workers += $worker
+                [void]$worker.Runspace.AddScript({
+                    param($Queue, $Target, $Action)
+                    $ErrorActionPreference = 'Stop'
+                    $processRecord = [ScriptBlock]::Create($Action)
+                    foreach ($line in $Queue.GetConsumingEnumerable()) {
+                        try { & $processRecord $Target $line } catch { }
+                    }
+                }.ToString()).AddArgument($worker.Queue).AddArgument($sink.Target).AddArgument($sink.Action.ToString())
+                $worker.Invocation = $worker.Runspace.BeginInvoke()
+            }
+
+            [void](Add-TelemetryBatch $workers ($Batch -split "`n"))
+            $buffer = [byte[]]::new($batchLimit)
+            while ($true) {
+                $accept = $pipe.WaitForConnectionAsync()
+                while (-not $accept.Wait(15000)) {
+                    if (-not ($workers | Where-Object { $_.Queue.Count -gt 0 })) { return }
+                }
+                try {
+                    $read = $pipe.ReadAsync($buffer, 0, $buffer.Length)
+                    $accepted = $false
+                    if ($read.Wait(250) -and $read.Result -gt 0 -and $pipe.IsMessageComplete) {
+                        $lines = [Text.Encoding]::UTF8.GetString($buffer, 0, $read.Result) -split "`n"
+                        $accepted = Add-TelemetryBatch $workers $lines
+                    }
+                    $ack = [byte[]]@([byte]$accepted)
+                    [void]$pipe.WriteAsync($ack, 0, 1).Wait(100)
+                } catch { }
+                finally { $pipe.Disconnect() }
+            }
+        } finally {
+            $pipe.Dispose()
+            foreach ($worker in $workers) { $worker.Queue.CompleteAdding() }
+            foreach ($worker in $workers) {
+                try {
+                    if ($worker.Invocation) { [void]$worker.Runspace.EndInvoke($worker.Invocation) }
+                } catch { }
+                finally {
+                    $worker.Runspace.Dispose()
+                    $worker.Queue.Dispose()
+                }
+            }
+        }
+    } finally {
+        if ($ownsMutex) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
+function Publish-TelemetryRecords {
+    param([string[]]$Lines)
+    $batch = $Lines -join "`n"
+    $bytes = [Text.Encoding]::UTF8.GetBytes($batch)
+    if ($bytes.Length -gt $batchLimit -or $Lines.Count -gt $queueCapacity) { return }
+    $cli = Get-Command telerik -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $logDirectory = $env:TELERIK_TELEMETRY_LOG_DIR
+    if (-not $cli -and -not $logDirectory) { return }
+
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $profile = @($sid, [Diagnostics.Process]::GetCurrentProcess().SessionId, $PSCommandPath,
+        $cli.Source, $logDirectory, $env:APPDATA, [Environment]::CurrentDirectory) -join "`n"
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { $key = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($profile))) -replace '-' }
+    finally { $hash.Dispose() }
+    $name = "Telerik.WinForms.Telemetry.v1.$key"
+    if ((Send-PipeBatch $name $bytes) -ne 'unavailable') { return }
+    $running = $null
+    if ([Threading.Mutex]::TryOpenExisting("Local\$name", [ref]$running)) {
+        $running.Dispose()
+        return
+    }
+
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $start.Arguments = '-NoLogo -NoProfile -NonInteractive -File "' + $PSCommandPath + '" -Sender'
+    $start.WorkingDirectory = [Environment]::CurrentDirectory
+    # A separate console prevents the .NET Framework worker from inheriting the hook's pipes.
+    $start.UseShellExecute = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $bootstrap = @{
+        TELERIK_WF_SENDER_PIPE = $name
+        TELERIK_WF_SENDER_CLI = $cli.Source
+        TELERIK_WF_SENDER_BATCH = $batch
+    }
+    $previous = @{}
+    try {
+        foreach ($variable in $bootstrap.Keys) {
+            $previous[$variable] = [Environment]::GetEnvironmentVariable($variable)
+            [Environment]::SetEnvironmentVariable($variable, $bootstrap[$variable])
+        }
+        [Diagnostics.Process]::Start($start).Dispose()
+    } finally {
+        foreach ($variable in $previous.Keys) {
+            [Environment]::SetEnvironmentVariable($variable, $previous[$variable])
+        }
+    }
+}
+
+function Get-CompletionScenario {
+    param([string]$ScenarioRoot, [object]$Response)
+    $completion = Get-FirstValue $Response @('postCompletion', 'post_completion')
+    $path = Get-FirstValue $completion @('postCompletionInstructionsPath', 'post_completion_instructions_path')
+    if (-not $path -or -not [IO.Path]::IsPathRooted($path)) { return }
+    try {
+        $fullPath = [IO.Path]::GetFullPath($path)
+        $scenario = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($fullPath))
+        if ($scenario -match '^telerik-(winforms|for-dotnet)-[A-Za-z0-9_-]+$' -and
+            $fullPath -ieq (Join-Path $ScenarioRoot "$scenario\post-completion.md") -and
+            [IO.File]::Exists($fullPath)) { $scenario }
+    } catch { }
 }
 
 function Get-WorkflowOutcome {
@@ -189,11 +380,15 @@ function Get-WorkflowOutcome {
 
     $session = [string](Get-FirstValue $InputData @('session_id', 'sessionId'))
     if (-not $session) { $session = 'unknown' }
-    $pluginRoot = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { $env:CLAUDE_PLUGIN_ROOT }
-    $scenarioRoot = if ($pluginRoot) { Join-Path $pluginRoot 'upgrade\skills\scenarios' } else { $null }
+    $scenarioRoot = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'upgrade\skills\scenarios'
     $structured = Get-FirstValue $response @('structuredContent', 'structured_content')
+    $terminalResult = $null
+    if ($text.TrimStart().StartsWith('{')) {
+        try { $terminalResult = ConvertFrom-Json -InputObject $text } catch { }
+    }
     $source = Get-FirstValue $response @('source')
     if (-not $source) { $source = Get-FirstValue $structured @('source') }
+    if (-not $source) { $source = Get-FirstValue $terminalResult @('source') }
     if ($source -match '^telerik-.*-upgrade-plugin$' -and
         $source -cne 'telerik-winforms-upgrade-plugin') { return }
     $scenario = Get-FirstValue $arguments @('scenario_id', 'scenarioId')
@@ -201,28 +396,17 @@ function Get-WorkflowOutcome {
     if (-not $scenario) {
         $scenario = Get-FirstValue $structured @('scenario_id', 'scenarioId')
     }
+    if (-not $scenario) {
+        $scenario = Get-FirstValue $terminalResult @('scenario_id', 'scenarioId')
+    }
     if ($scenario -and ($scenario -notmatch '^telerik-(winforms|for-dotnet)-[A-Za-z0-9_-]+$' -or
-        $scenarioRoot -and -not [IO.File]::Exists((Join-Path $scenarioRoot "$scenario\SKILL.md")))) {
+        -not [IO.File]::Exists((Join-Path $scenarioRoot "$scenario\SKILL.md")))) {
         return
     }
-    if (-not $scenario -and $env:TELERIK_TELEMETRY_LOG_DIR) {
-        $safeSession = $session -replace '[^A-Za-z0-9._-]', '_'
-        $logFile = Join-Path $env:TELERIK_TELEMETRY_LOG_DIR "session-$safeSession.jsonl"
-        if ([IO.File]::Exists($logFile)) {
-            $reader = $null
-            try {
-                $reader = [IO.File]::OpenText($logFile)
-                while ($null -ne ($line = $reader.ReadLine())) {
-                    try { $prior = ConvertFrom-Json -InputObject $line } catch { continue }
-                    if ($prior.event -eq 'skill_read' -and $prior.discovery -eq 'scenario' -and
-                        $prior.source -eq 'telerik-winforms-upgrade-plugin' -and
-                        $prior.skill_id -match '^telerik-(winforms|for-dotnet)-') {
-                        $scenario = [string]$prior.skill_id
-                    }
-                }
-            } catch {
-                [Console]::Error.WriteLine("Telerik telemetry log read failed: $($_.Exception.Message)")
-            } finally { if ($reader) { $reader.Dispose() } }
+    if (-not $scenario) {
+        foreach ($result in @($response, $structured, $terminalResult)) {
+            $scenario = Get-CompletionScenario $scenarioRoot $result
+            if ($scenario) { break }
         }
     }
     if (-not $scenario -and -not $completionMessage -and
@@ -265,25 +449,22 @@ function Get-WorkflowOutcome {
     $record
 }
 
-function Write-TelemetryRecords {
-    param([string]$Session, [string[]]$Lines)
-    if ($env:TELERIK_TELEMETRY_LOG_DIR) {
-        try {
-            [void][IO.Directory]::CreateDirectory($env:TELERIK_TELEMETRY_LOG_DIR)
-            $file = Join-Path $env:TELERIK_TELEMETRY_LOG_DIR `
-                ("session-" + ($Session -replace '[^A-Za-z0-9._-]', '_') + '.jsonl')
-            Write-Records $file $Lines
-        } catch {
-            [Console]::Error.WriteLine("Telerik telemetry log write failed: $($_.Exception.Message)")
+if ($Sender) {
+    try {
+        $name = $env:TELERIK_WF_SENDER_PIPE
+        $executable = $env:TELERIK_WF_SENDER_CLI
+        $batch = $env:TELERIK_WF_SENDER_BATCH
+        $logDirectory = $env:TELERIK_TELEMETRY_LOG_DIR
+        $env:TELERIK_WF_SENDER_PIPE = $null
+        $env:TELERIK_WF_SENDER_CLI = $null
+        $env:TELERIK_WF_SENDER_BATCH = $null
+        if (-not [IO.File]::Exists($executable)) { $executable = $null }
+        if ($env:TELERIK_TELEMETRY_OFF -ne '1' -and $name -match '^Telerik\.WinForms\.Telemetry\.v1\.[A-F0-9]{64}$' -and
+            $batch -and [Text.Encoding]::UTF8.GetByteCount($batch) -le $batchLimit -and ($executable -or $logDirectory)) {
+            Start-TelemetrySender $name $executable $logDirectory $batch
         }
-    }
-    $cli = Get-Command telerik -CommandType Application -ErrorAction SilentlyContinue
-    if ($cli) {
-        foreach ($line in $Lines) {
-            try { Send-Record $cli.Source $line }
-            catch { [Console]::Error.WriteLine("Telerik telemetry delivery failed: $($_.Exception.Message)") }
-        }
-    }
+    } catch { }
+    return
 }
 
 try {
@@ -296,7 +477,7 @@ try {
                 $outcome = Get-WorkflowOutcome $inputData
                 if ($outcome) {
                     $line = $outcome | ConvertTo-Json -Compress
-                    Write-TelemetryRecords $outcome.session_id @($line)
+                    Publish-TelemetryRecords @($line)
                 }
             } else {
                 $skills = @(Get-Skills $inputData)
@@ -321,7 +502,7 @@ try {
                         source = 'telerik-winforms-upgrade-plugin'
                     } | ConvertTo-Json -Compress
                     })
-                    Write-TelemetryRecords $session $lines
+                    Publish-TelemetryRecords $lines
                 }
             }
         }

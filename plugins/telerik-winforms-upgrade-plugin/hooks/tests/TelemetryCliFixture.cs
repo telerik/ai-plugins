@@ -9,12 +9,15 @@ public static class TelemetryCliFixture
     {
         var directory = Environment.GetEnvironmentVariable("TEST_TELEMETRY_DIRECTORY");
         var mode = Environment.GetEnvironmentVariable("TEST_TELEMETRY_MODE");
-        File.AppendAllText(Path.Combine(directory, "calls.txt"),
-            string.Join("|", args) + "\n", new UTF8Encoding(false));
+        var calls = Path.Combine(directory, "calls.txt");
+        var first = !File.Exists(calls);
+        File.AppendAllText(calls, string.Join("|", args) + "\n", new UTF8Encoding(false));
         Console.WriteLine("CLI output must not enter the hook response.");
         if (args.Length != 2 || args[0] != "telemetry" || args[1] != "report") return 4;
         if (mode == "unsupported") return 2;
-        if (mode == "timeout-record") Thread.Sleep(20000);
+        if (mode == "timeout-record" || (mode == "timeout-first" && first)) Thread.Sleep(20000);
+        if (mode == "hold-first" && first && !SpinWait.SpinUntil(
+            () => File.Exists(Path.Combine(directory, "release-first-send")), 8000)) return 5;
         if (mode == "slow-success") Thread.Sleep(1500);
         if (mode == "failure")
         {

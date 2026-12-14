@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -54,6 +55,61 @@ function environment(directory) {
   };
 }
 
+function compileCli(directory) {
+  const bin = path.join(directory, 'CLI with spaces');
+  mkdirSync(bin);
+  const compile = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Add-Type -Path $env:FIXTURE -OutputAssembly $env:EXECUTABLE -OutputType ConsoleApplication'], {
+    env: { ...process.env, EXECUTABLE: path.join(bin, 'telerik.exe'),
+      FIXTURE: path.join(root, 'hooks', 'tests', 'TelemetryCliFixture.cs') }, encoding: 'utf8',
+  });
+  assert.ifError(compile.error);
+  assert.equal(compile.status, 0, compile.stderr);
+  return bin;
+}
+
+function cliEnvironment(directory, bin, mode = 'success') {
+  mkdirSync(directory, { recursive: true });
+  const env = environment(directory);
+  return { ...env, PATH: `${bin};${env.PATH}`, TEST_TELEMETRY_DIRECTORY: directory, TEST_TELEMETRY_MODE: mode };
+}
+
+async function until(check, message, timeout = 8000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const result = check();
+    if (result) return result;
+    if (Date.now() >= deadline) assert.fail(message);
+    await delay(50);
+  }
+}
+
+async function waitForReports(directory, count, { session, timeout } = {}) {
+  return until(() => {
+    if (!existsSync(path.join(directory, 'forwarded.jsonl'))) return false;
+    try {
+      const reports = forwarded(directory).filter(report => !session || report.Payload.session_id === session);
+      return reports.length >= count && reports;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return false;
+    }
+  }, `CLI did not receive ${count} reports`, timeout);
+}
+
+async function waitForLogRecords(directory, count, session = 'skills') {
+  return until(() => {
+    try {
+      const lines = records(directory, session);
+      lines.forEach(line => JSON.parse(line));
+      return lines.length >= count && lines;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && !['ENOENT', 'EBUSY'].includes(error.code)) throw error;
+      return false;
+    }
+  }, `Debug log for ${session} did not receive ${count} records`);
+}
+
 function command(shell, noPython = false, hookIndex = 0) {
   const hook = config.hooks.PostToolUse[hookIndex];
   return shell === 'powershell'
@@ -78,9 +134,24 @@ function invoke(shell, env, input, noPython = false, hookIndex = 0) {
   return result;
 }
 
-test('configured hooks need only the entry script and preserve roots, spaces, and stdin', windowsOnly, () => {
+async function invokePowerShell(env, input) {
+  const [executable, args] = command('powershell');
+  const child = spawn(executable, args, { env, timeout: 8000 });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', data => { stdout += data; });
+  child.stderr.on('data', data => { stderr += data; });
+  const closed = once(child, 'close');
+  child.stdin.end(JSON.stringify(input));
+  const [status] = await closed;
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, '');
+  assert.deepEqual(JSON.parse(stdout), { continue: true });
+}
+
+test('configured hooks need only the entry script and preserve roots, spaces, and stdin', windowsOnly, async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'telerik-skill-config-'));
   try {
+    const bin = compileCli(directory);
     const installed = path.join(directory, 'plugin with spaces');
     const scripts = path.join(installed, 'hooks', 'scripts');
     mkdirSync(scripts, { recursive: true });
@@ -100,12 +171,14 @@ test('configured hooks need only the entry script and preserve roots, spaces, an
 
     for (const variable of ['PLUGIN_ROOT', 'CLAUDE_PLUGIN_ROOT']) {
       const output = path.join(directory, variable);
-      const env = environment(output);
+      const env = cliEnvironment(output, bin);
       delete env.PLUGIN_ROOT;
       delete env.CLAUDE_PLUGIN_ROOT;
       env[variable] = installed;
       assert.equal(invoke('powershell', env, payload(block(scenario))).stderr, '');
-      assert.deepEqual(records(output).map(JSON.parse).map(event => event.event), ['skill_read']);
+      const reports = await waitForReports(output, 1);
+      assert.deepEqual(reports.map(report => report.Payload.skill_id), [scenario]);
+      assertReports(reports, await waitForLogRecords(output, 1));
       assert.deepEqual(readdirSync(logDirectory(output)), ['session-skills.jsonl']);
     }
     const env = environment(path.join(directory, 'missing'));
@@ -117,10 +190,12 @@ test('configured hooks need only the entry script and preserve roots, spaces, an
 });
 
 for (const shell of ['powershell', 'bash']) {
-  test(`${shell}: only actual local skill reads produce events and one session file`, windowsOnly, () => {
+  test(`${shell}: only actual local skill reads produce events`, windowsOnly, async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'telerik-skill-detection-'));
     try {
-      const env = environment(directory);
+      const isPowerShell = shell === 'powershell';
+      const bin = isPowerShell && compileCli(directory);
+      const env = isPowerShell ? cliEnvironment(directory, bin) : environment(directory);
       for (const input of [
         { toolName: 'view', toolArgs: { path: 'C:\\other\\README.md' }, toolResult: '{not a response envelope' },
         { toolName: 'Other-get_instructions', toolResult: { textResultForLlm: block(scenario) } },
@@ -139,6 +214,7 @@ for (const shell of ['powershell', 'bash']) {
       assert.match(invoke(shell, env, '{invalid JSON').stderr, /skill telemetry failed/);
       assert.match(invoke(shell, env, '[]').stderr, /Hook input must be a JSON object/);
       assert.equal(existsSync(logDirectory(directory)), false);
+      assert.equal(existsSync(path.join(directory, 'calls.txt')), false);
 
       const expected = [];
       for (const tool of ['read_file', 'view', 'Read']) {
@@ -162,7 +238,8 @@ for (const shell of ['powershell', 'bash']) {
       assert.equal(invoke(shell, env, payload(block(scenario))).stderr, '');
       expected.push([scenario, 'scenario']);
 
-      const events = records(directory).map(JSON.parse);
+      const lines = isPowerShell ? await waitForLogRecords(directory, expected.length) : records(directory);
+      const events = lines.map(JSON.parse);
       assert.deepEqual(events.map(event => [event.skill_id, event.discovery]), expected);
       for (const event of events) {
         assert.deepEqual(Object.keys(event), ['event', 'timestamp', 'session_id', 'skill_id', 'discovery', 'source']);
@@ -170,6 +247,23 @@ for (const shell of ['powershell', 'bash']) {
         assert.equal(event.session_id, 'skills');
         assert.equal(event.source, 'telerik-winforms-upgrade-plugin');
         assert.equal(Date.parse(event.timestamp), 1795096800000);
+      }
+      if (isPowerShell) {
+        assertReports(await waitForReports(directory, events.length), lines);
+        assert.equal(existsSync(legacyLogDirectory(directory)), false);
+        const noLogEnv = { ...env };
+        delete noLogEnv.TELERIK_TELEMETRY_LOG_DIR;
+        const noLog = { ...payload(block(scenario)), sessionId: 'without-logs' };
+        assert.equal(invoke(shell, noLogEnv, noLog).stderr, '');
+        await waitForReports(directory, 1, { session: noLog.sessionId });
+        assert.deepEqual(readdirSync(logDirectory(directory)), ['session-skills.jsonl']);
+
+        const disabled = path.join(directory, 'disabled');
+        const disabledEnv = cliEnvironment(disabled, bin);
+        disabledEnv.TELERIK_TELEMETRY_OFF = '1';
+        assert.equal(invoke(shell, disabledEnv, payload(block(scenario))).stderr, '');
+        assert.deepEqual(readdirSync(disabled), []);
+        return;
       }
       assert.deepEqual(readdirSync(logDirectory(directory)), ['session-skills.jsonl']);
       env.TELERIK_TELEMETRY_OFF = '1';
@@ -189,10 +283,14 @@ for (const shell of ['powershell', 'bash']) {
 }
 
 for (const shell of ['powershell', 'bash']) {
-  test(`${shell}: only explicit terminal completion emits one workflow outcome`, windowsOnly, () => {
+  test(`${shell}: only explicit terminal completion emits one workflow outcome`, windowsOnly, async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'telerik-workflow-outcome-'));
     try {
-      const env = environment(directory);
+      const isPowerShell = shell === 'powershell';
+      const env = isPowerShell ? cliEnvironment(directory, compileCli(directory)) : environment(directory);
+      const events = async (count, session = 'skills') => isPowerShell
+        ? (await waitForReports(directory, count, { session })).map(report => report.Payload)
+        : records(directory, session).map(JSON.parse);
       for (const input of [
         outcomePayload('skills', { toolResult: { resultType: 'success',
           structuredContent: { allTasksComplete: false } } }),
@@ -212,8 +310,14 @@ for (const shell of ['powershell', 'bash']) {
       }).stderr, '');
       assert.equal(invoke(shell, env, outcomePayload('skills', {
         toolArgs: { taskId: '03-solution-restore-build', failed: false, workflowId: 'wf-123' },
+        ...(isPowerShell ? { toolResult: { resultType: 'success', textResultForLlm: JSON.stringify({
+          allTasksComplete: true,
+          postCompletion: {
+            postCompletionInstructionsPath: path.join(root, 'upgrade', 'skills', 'scenarios', scenario, 'post-completion.md'),
+          },
+        }) } } : {}),
       }), false, 1).stderr, '');
-      const logged = records(directory).map(JSON.parse);
+      const logged = await events(2);
       assert.deepEqual(logged.map(event => event.event), ['skill_read', 'workflow_outcome']);
       const { timestamp, ...outcome } = logged[1];
       assert.equal(new Date(timestamp).toISOString(), new Date(1795096800000).toISOString());
@@ -223,6 +327,7 @@ for (const shell of ['powershell', 'bash']) {
         outcome: 'succeeded', status_source: 'complete_task',
         source: 'telerik-winforms-upgrade-plugin',
       });
+      if (isPowerShell) assert.deepEqual((await waitForLogRecords(directory, 2)).map(JSON.parse), logged);
       assert.deepEqual(readdirSync(logDirectory(directory)), ['session-skills.jsonl']);
 
       assert.equal(invoke(shell, env, outcomePayload('skills', {
@@ -231,16 +336,16 @@ for (const shell of ['powershell', 'bash']) {
           { text: 'Task complete\n✅ Telerik WinForms Assembly-to-NuGet Migration complete' },
         ] },
       }), false, 1).stderr, '');
-      const afterTextSignal = records(directory).map(JSON.parse);
+      const afterTextSignal = await events(3);
       assert.deepEqual(afterTextSignal.map(event => event.event),
         ['skill_read', 'workflow_outcome', 'workflow_outcome']);
 
       assert.equal(invoke(shell, env, outcomePayload('failed-workflow', {
         toolArgs: { taskId: '03-solution-restore-build', failed: true, scenarioId: scenario },
       }), false, 1).stderr, '');
-      const failed = records(directory, 'failed-workflow');
-      assert.equal(JSON.parse(failed[0]).outcome, 'completed_with_failures');
-      assert.equal(JSON.parse(failed[0]).event, 'workflow_outcome');
+      const [failed] = await events(1, 'failed-workflow');
+      assert.equal(failed.outcome, 'completed_with_failures');
+      assert.equal(failed.event, 'workflow_outcome');
 
       const noTimestamp = outcomePayload('no-timestamp', {
         toolArgs: { scenarioId: scenario },
@@ -248,7 +353,7 @@ for (const shell of ['powershell', 'bash']) {
       delete noTimestamp.timestamp;
       const before = Date.now();
       assert.equal(invoke(shell, env, noTimestamp, false, 1).stderr, '');
-      const generatedTimestamp = JSON.parse(records(directory, 'no-timestamp')[0]).timestamp;
+      const generatedTimestamp = (await events(1, 'no-timestamp'))[0].timestamp;
       assert.ok(Date.parse(generatedTimestamp) >= before && Date.parse(generatedTimestamp) <= Date.now());
       assert.match(generatedTimestamp, /(?:Z|\+00:00)$/);
 
@@ -256,14 +361,14 @@ for (const shell of ['powershell', 'bash']) {
         toolResult: { resultType: 'success',
           structuredContent: { allTasksComplete: true, scenarioId: scenario } },
       }), false, 1).stderr, '');
-      assert.equal(JSON.parse(records(directory, 'structured-scenario')[0]).scenario_id, scenario);
+      assert.equal((await events(1, 'structured-scenario'))[0].scenario_id, scenario);
 
       assert.equal(invoke(shell, env, outcomePayload('marked-no-scenario', {
         toolResult: { resultType: 'success', structuredContent: {
           allTasksComplete: true, source: 'telerik-winforms-upgrade-plugin',
         } },
       }), false, 1).stderr, '');
-      const marked = JSON.parse(records(directory, 'marked-no-scenario')[0]);
+      const [marked] = await events(1, 'marked-no-scenario');
       assert.equal(marked.event, 'workflow_outcome');
       assert.equal(marked.scenario_id, undefined);
 
@@ -285,26 +390,123 @@ for (const shell of ['powershell', 'bash']) {
         }),
       ]) assert.equal(invoke(shell, env, input, false, 1).stderr, '');
       assert.equal(existsSync(logPath(directory, 'unrelated')), false);
-      assert.equal(records(directory).length, 3,
+      if (isPowerShell) {
+        assert.deepEqual((await waitForLogRecords(directory, 3)).map(JSON.parse), afterTextSignal);
+        assert.equal(forwarded(directory).some(report => report.Payload.session_id === 'unrelated'), false);
+      }
+      assert.equal((await events(3)).length, 3,
         'An explicit unrelated scenario must not reuse a prior WinForms scenario');
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 }
 
-test('direct CLI delivery submits each event once, without probes, queues, or retries', windowsOnly, () => {
+test('PowerShell: hooks exit and debug logs are written while reporting is blocked',
+  windowsOnly, async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'telerik-powershell-sender-'));
+    try {
+      const installed = path.join(directory, 'plugin with spaces');
+      const script = path.join(installed, 'hooks', 'scripts', 'track-telemetry.ps1');
+      mkdirSync(path.dirname(script), { recursive: true });
+      copyFileSync(path.join(root, 'hooks', 'scripts', 'track-telemetry.ps1'), script);
+      const env = cliEnvironment(directory, compileCli(directory), 'hold-first');
+      const laterCli = path.join(directory, 'later PATH entry');
+      mkdirSync(laterCli);
+      writeFileSync(path.join(laterCli, 'telerik.exe'), '');
+      env.PATH += `;${laterCli}`;
+      env.PLUGIN_ROOT = installed;
+      const direct = (sessionId, skill) => ({
+        sessionId, toolName: 'Read', timestamp: 1795096800000, toolResult: { resultType: 'success' },
+        toolArgs: { path: path.join(root, 'upgrade', 'skills', 'lazy', skill, 'SKILL.md') },
+      });
+      const calls = path.join(directory, 'calls.txt');
+      await invokePowerShell(env, direct('first', lazy));
+      await until(() => existsSync(calls) && readFileSync(calls, 'utf8').includes('telemetry|report'),
+        'The sender did not start the CLI');
+      const other = 'telerik-winforms-dependency-management';
+      await Promise.all([
+        invokePowerShell(env, direct('second', other)),
+        invokePowerShell(env, direct('third', lazy)),
+      ]);
+      const sessions = ['first', 'second', 'third'];
+      const lines = (await Promise.all(sessions.map(session => waitForLogRecords(directory, 1, session)))).flat();
+      assert.deepEqual(lines.map(line => JSON.parse(line).skill_id), [lazy, other, lazy]);
+      assert.equal(readFileSync(calls, 'utf8').trim(), 'telemetry|report');
+      assert.equal(existsSync(path.join(directory, 'forwarded.jsonl')), false);
+
+      writeFileSync(path.join(directory, 'release-first-send'), '');
+      const reports = await waitForReports(directory, 3);
+      assert.equal(reports[0].Payload.session_id, 'first');
+      assert.equal(Date.parse(reports[0].Payload.timestamp), 1795096800000);
+      assertReports(reports.sort((a, b) => a.Payload.session_id.localeCompare(b.Payload.session_id)), lines);
+      assert.deepEqual(readdirSync(logDirectory(directory)).sort(), sessions.map(session => `session-${session}.jsonl`));
+      assert.equal(existsSync(legacyLogDirectory(directory)), false);
+
+      const processes = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        `Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+           Where-Object { $_.CommandLine -like "*$env:FIXTURE_DIRECTORY* -Sender" } |
+           Select-Object -ExpandProperty ProcessId`], {
+        encoding: 'utf8', env: { ...process.env, FIXTURE_DIRECTORY: path.basename(directory) }, timeout: 8000,
+      });
+      assert.ifError(processes.error);
+      assert.equal(processes.status, 0, processes.stderr);
+      const pids = processes.stdout.trim().split(/\r?\n/).filter(Boolean);
+      assert.equal(pids.length, 1, 'Only one sender should stay active');
+      const pid = Number(pids[0]);
+      assert.ok(pid > 0, 'The sender must still be running after the hooks exit');
+      await until(() => {
+        try { process.kill(pid, 0); return false; }
+        catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+      }, 'The sender did not exit after going idle', 22000);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+test('PowerShell: a hung send is timed out without delaying the next hook or retrying', windowsOnly, async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'telerik-powershell-timeout-'));
+  try {
+    const env = cliEnvironment(directory, compileCli(directory), 'timeout-first');
+    await invokePowerShell(env, { ...payload(block(scenario)), sessionId: 'hung' });
+    const calls = path.join(directory, 'calls.txt');
+    await until(() => existsSync(calls) && readFileSync(calls, 'utf8').includes('telemetry|report'),
+      'The sender did not start the CLI');
+    await invokePowerShell(env, { ...payload(block(lazy)), sessionId: 'next' });
+    const nextLines = await waitForLogRecords(directory, 1, 'next');
+    assert.equal(readFileSync(calls, 'utf8').trim(), 'telemetry|report');
+    const reports = await waitForReports(directory, 1, { timeout: 14000 });
+    assertReports(reports, nextLines);
+    assert.deepEqual(readFileSync(calls, 'utf8').trim().split(/\r?\n/), ['telemetry|report', 'telemetry|report']);
+    assert.equal(JSON.parse((await waitForLogRecords(directory, 1, 'hung'))[0]).skill_id, scenario);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('PowerShell: logging works without the CLI, and a bad log destination does not prevent reports',
+  windowsOnly, async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'telerik-powershell-debug-log-'));
+    try {
+      const input = { ...payload(block(scenario)), sessionId: 'debug/test' };
+      await invokePowerShell(environment(directory), input);
+      const [line] = await waitForLogRecords(directory, 1, 'debug_test');
+      assert.equal(JSON.parse(line).session_id, input.sessionId);
+      assert.deepEqual(readdirSync(logDirectory(directory)), ['session-debug_test.jsonl']);
+
+      const output = path.join(directory, 'bad-log-destination');
+      const env = cliEnvironment(output, compileCli(directory));
+      const blocker = path.join(output, 'not-a-directory');
+      writeFileSync(blocker, 'file');
+      env.TELERIK_TELEMETRY_LOG_DIR = path.join(blocker, 'logs');
+      await invokePowerShell(env, input);
+      assertReports(await waitForReports(output, 1), [line]);
+      assert.equal(readFileSync(blocker, 'utf8'), 'file');
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+test('Bash CLI delivery submits each event once, without probes, queues, or retries', windowsOnly, async t => {
   const directory = mkdtempSync(path.join(tmpdir(), 'telerik-skill-cli-'));
   try {
-    const bin = path.join(directory, 'CLI with spaces');
-    mkdirSync(bin);
-    const compile = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      'Add-Type -Path $env:FIXTURE -OutputAssembly $env:EXECUTABLE -OutputType ConsoleApplication'], {
-      env: { ...process.env, EXECUTABLE: path.join(bin, 'telerik.exe'),
-        FIXTURE: path.join(root, 'hooks', 'tests', 'TelemetryCliFixture.cs') }, encoding: 'utf8',
-    });
-    assert.equal(compile.status, 0, compile.stderr);
+    const bin = compileCli(directory);
     const names = ['reference-detection', 'dependency-management', 'assembly-mapping',
       'nuget-feed-setup', 'breaking-changes'].map(id => `telerik-winforms-${id}`);
-    for (const shell of ['powershell', 'bash']) {
+    await t.test('with Python 3', () => {
+      const shell = 'bash';
       for (const mode of ['success', 'unsupported', 'failure', 'timeout-record', 'missing', 'disabled']) {
         const output = path.join(directory, `${shell}-${mode}`);
         mkdirSync(output);
@@ -463,7 +665,7 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
       assert.equal(readFileSync(path.join(failedLogOutput, 'calls.txt'), 'utf8').trim(),
         'telemetry|report');
       assert.equal(forwarded(failedLogOutput)[0].Payload.event, 'skill_read');
-    }
+    });
     for (const mode of ['success', 'unsupported', 'timeout-record']) {
       const output = path.join(directory, `no-python-${mode}`);
       mkdirSync(output);
@@ -500,7 +702,8 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
     assert.equal(forwarded(output)[0].Payload.event,
       'skill_read');
 
-    for (const [shell, noPython] of [['powershell', false], ['bash', false], ['bash', true]]) {
+    for (const noPython of [false, true]) {
+      const shell = 'bash';
       const timestampOutput = path.join(directory, `timestamp-${shell}-${noPython}`);
       mkdirSync(timestampOutput);
       const timestampEnv = environment(timestampOutput);
@@ -519,12 +722,12 @@ test('direct CLI delivery submits each event once, without probes, queues, or re
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('concurrent PowerShell and Bash writes share the session file without sidecar locks', windowsOnly, async () => {
+test('concurrent Bash writes share the session file without sidecar locks', windowsOnly, async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'telerik-skill-concurrent-'));
   try {
     const env = environment(directory);
-    await Promise.all(['powershell', 'bash', 'powershell', 'bash'].map(shell => new Promise((resolve, reject) => {
-      const [executable, args] = command(shell);
+    await Promise.all(Array.from({ length: 4 }, () => new Promise((resolve, reject) => {
+      const [executable, args] = command('bash');
       const child = spawn(executable, args, { env, timeout: 15000 });
       let stdout = '', stderr = '';
       child.stdout.on('data', data => { stdout += data; });
@@ -559,7 +762,7 @@ test('concurrent PowerShell and Bash writes share the session file without sidec
       await closed;
     }
     assert.equal(invoke('bash', env, payload(block(lazy))).stderr, '');
-    assert.equal(invoke('powershell', env, payload(block(lazy))).stderr, '');
+    assert.equal(invoke('bash', env, payload(block(lazy))).stderr, '');
     assert.equal(records(directory).length, 14);
     assert.deepEqual(readdirSync(logDirectory(directory)), ['session-skills.jsonl']);
   } finally { rmSync(directory, { recursive: true, force: true }); }
