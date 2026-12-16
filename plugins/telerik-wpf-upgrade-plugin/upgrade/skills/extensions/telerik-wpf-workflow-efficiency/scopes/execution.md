@@ -26,11 +26,18 @@ scenarios.
   presence or the MCP preflight alone does not prove activation.
 - Load `telerik-wpf-component-guidance` once for uncertain Telerik APIs; do
   not repeat skill discovery for variants of the same XAML/compiler error.
-- Include original file/backup paths, exact modified files, and concrete risks
-  in the initial review dispatch. Request `review.md` even on a clean first
-  pass; do not dispatch a second review while one is active.
-- Append a compact handoff: changes, exact check commands/results, reused
-  evidence, open runtime/theming checks, and review verdict/path. When blocked,
-  name the exact operation/tool and error; waiting alone is not a failure.
+- Without Git, before editing, keep task-local originals of files to be changed
+  or deleted in session storage outside the project. Give the reviewer those
+  paths; do not look for originals in other upgrade runs.
+- Before TaskExecutor dispatches its required IntegrityReviewer, record the
+  complete change set, diff or backup paths, exact check
+  commands/results (including reused evidence), and outstanding behavior risks
+  in `progress-details.md`. Record **Review: pending** and the `review.md`
+  path; add the reviewer ID when available. The outer worker may look idle
+  while the nested review is active.
+- To keep one owner, do not dispatch a second review while one is active.
+  Request `review.md` even on a clean first pass and append the verdict/path
+  when it returns. When blocked, name the exact operation/tool and error;
+  waiting alone is not a failure.
 - Workers do not call host lifecycle tools. Return the result so the host can
   complete the task; a passing build alone does not complete workflow state.

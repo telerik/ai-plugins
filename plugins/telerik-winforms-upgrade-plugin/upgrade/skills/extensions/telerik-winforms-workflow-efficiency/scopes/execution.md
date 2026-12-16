@@ -26,11 +26,19 @@ the host's "fix every warning" and "warning-free" rules for Telerik scenarios.
 - Load `telerik-winforms-component-guidance` once for uncertain Telerik APIs;
   do not repeat skill discovery for variants of the same compiler error.
   Keep the converter's required per-item queries sequential.
-- Include original file/backup paths, exact modified files, and any concrete
-  risk in the initial review dispatch. Request a `review.md` record even on a
-  clean first pass; do not dispatch a second review while one is still active.
-- Append a compact handoff: changes, exact check commands/results, reused
-  evidence, open runtime checks, and review verdict/path. Report the exact
-  operation/tool and error when blocked; elapsed waiting alone is not a failure.
+- Without Git, before editing manually, keep task-local originals of files to
+  be changed or deleted in session storage outside the project. For files the
+  converter modifies, use its `.bak` files from this conversion instead of
+  making duplicate copies. Give the reviewer those paths.
+- Before TaskExecutor dispatches its required IntegrityReviewer, record the
+  complete change set, diff or backup paths, exact check commands/results
+  (including reused evidence), and outstanding runtime or Designer risks in
+  `progress-details.md`. Record **Review: pending** and the `review.md` path;
+  add the reviewer ID when available. The outer worker may look idle while
+  the nested review is active.
+- To keep one owner, do not dispatch a second review while one is active.
+  Request `review.md` even on a clean first pass and append the verdict/path
+  when it returns. When blocked, name the exact operation/tool and error;
+  waiting alone is not a failure.
 - Workers do not call host lifecycle tools. Return the result so the host can
   complete the task; a passing build alone does not complete workflow state.

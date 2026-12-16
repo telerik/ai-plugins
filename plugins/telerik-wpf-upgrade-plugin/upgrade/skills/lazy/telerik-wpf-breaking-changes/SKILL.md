@@ -25,9 +25,20 @@ WPF between versions.
   dotnet tool install --global Telerik.CLI
   ```
 
-## Step 1: Run Breaking Changes Analysis
+## Step 1: Check Whether Analysis Is Needed
 
-Call `telerik-upgrade-assistant` with:
+In `telerik-wpf-version-upgrade`:
+
+- **Detection:** record per-file findings for the project and version pair.
+- **Fix:** reuse the detection task's findings when the project,
+  original/target versions, and in-scope source and relevant reference inputs
+  still match. Confirm the reported usages in the current files. Only run
+  project-wide analysis if the baseline is missing/stale or a scoped check
+  cannot verify findings. Compare findings by file and API, not just totals.
+- **Final validation:** run one project-wide analysis per supported project
+  on the final inputs, or reuse an analysis of those same inputs.
+
+When analysis is needed, call `telerik-upgrade-assistant` with:
 - `projectPath` — absolute path to the `.csproj` file (the WPF tool accepts
   `.csproj` only; for a `.vbproj` project, skip the tool and report that the
   breaking-changes preview is unavailable, then rely on the build). Use the
@@ -37,7 +48,8 @@ Call `telerik-upgrade-assistant` with:
   than skipping the call.
 - `fromVersion` *(optional)* — current Telerik version (e.g., `2020.1.115`).
   **Auto-detected from the project file when omitted**; if detection fails the
-  tool asks the user.
+  tool asks the user. After retargeting, pass the recorded original
+  `fromVersion` explicitly; auto-detection would read the upgraded references.
 - `targetVersion` *(optional)* — target Telerik version. Defaults to the latest
   available when this lazy skill is invoked independently. When called from
   the `telerik-wpf-version-upgrade` scenario, the caller must first resolve and
@@ -83,25 +95,32 @@ same batch.
 
 1. Pick a small group of related findings (same file or same API area)
 2. Apply the fix using the guidance from the tool output
-3. **Build the project** — `dotnet build` for SDK-style projects. For
+3. **Build the project** unless a matching, recorded later-task error already
+   establishes that the build stops before reaching the changed code. Account
+   for compiler errors, including XAML (`MC*`). Use `dotnet build` for
+   SDK-style projects. For
    Classic-style .NET Framework projects built outside Visual Studio, use
    Visual Studio MSBuild instead: the SDK's MSBuild doesn't fully support
    `PackageReference` in classic `.csproj` files and reports spurious CS0246
    `The type or namespace name 'Telerik' could not be found` errors even after a
    successful restore. Locate it with `vswhere.exe`
    (`-latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe`).
-4. Analyze remaining errors, including XAML compile errors (`MC*`)
-5. If unsure about the correct replacement API, call
-   `telerik-wpf-assistant` with the specific component name and describe
-   the usage pattern
-6. Repeat until the batch is clean
+4. If the build is blocked, record the failure and its owning task. Try a
+   focused compile or test against the same target assets where feasible.
+   Standalone `CoreCompile` without resolved references and required
+   WPF-generated inputs is not that check. The final build must still pass.
+5. For behavior-sensitive changes, use a focused runtime check when feasible
+   (for example, write and reopen a multi-entry archive and verify its names
+   and bytes). Record what was not exercised; signatures and analyzer results
+   do not prove compatibility. Follow `telerik-wpf-component-guidance` for
+   any unresolved API question.
 
 ## Anti-Patterns — Do NOT
 
 - **Do NOT decompile DLLs** — never try to load, decompile, or inspect Telerik
-  assemblies to understand the API. Use `telerik-wpf-assistant` instead.
+  assemblies to understand the API.
 - **Do NOT guess API signatures** — if the breaking changes tool doesn't provide
-  a clear replacement, ask `telerik-wpf-assistant` rather than guessing.
+  a clear replacement, use `telerik-wpf-component-guidance`.
 - **Do NOT accumulate large batches** — fix a few files, build, validate, then
   move on. Large uncommitted change sets make errors harder to diagnose.
 - **Do NOT ignore a deprecation warning that signals a future breaking

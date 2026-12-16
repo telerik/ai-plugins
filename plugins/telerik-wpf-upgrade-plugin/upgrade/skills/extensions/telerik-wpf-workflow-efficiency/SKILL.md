@@ -23,10 +23,11 @@ those rules.
 - Review the actual changed source/XAML/configuration and its callers in one
   complete pass. Use supplied original backups when there is no Git repository;
   do not require Git initialization.
-- Start with changed references and resolved NuGet assets for exact
-  package/version/TFM facts. A successful restore proves resolution, not
-  runtime behavior. Check concrete API, binding, licensing, and theme risks,
-  not the whole transitive graph merely because a package was added.
+- Reuse recorded checks for matching scope and unchanged inputs. Check the
+  changed references and resolved NuGet assets when package/version/TFM is
+  in question. A restore proves resolution, not runtime behavior. Investigate
+  concrete API, binding, licensing, or theme risks, not the whole dependency
+  graph. A follow-up starts from `review.md` under the host's review rules.
 - Preserve the recorded Xaml/NoXaml flavor. Check changed theme references
   and dictionaries, including copied XAML refresh/defer decisions.
 - For an unresolved Telerik API question, use `telerik-wpf-component-guidance`.

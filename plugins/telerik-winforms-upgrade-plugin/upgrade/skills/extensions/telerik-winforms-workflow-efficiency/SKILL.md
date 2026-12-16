@@ -23,11 +23,11 @@ those rules.
 - Review the actual changed source/configuration and its callers in one
   complete pass. Use the supplied original/converter backups when there is no
   Git repository; do not require Git initialization.
-- Start with the changed references and resolved NuGet assets for exact
-  package/version/TFM facts. A successful restore is evidence of resolution,
-  not proof that runtime behavior is correct. Investigate concrete binding,
-  API, licensing, or behavior risks in the change, not the entire dependency
-  graph merely because a package was added.
+- Reuse recorded checks for matching scope and unchanged inputs. Check changed
+  references and resolved NuGet assets when package/version/TFM is in question.
+  A restore proves resolution, not runtime behavior. Investigate concrete
+  binding, API, licensing, or Designer risks, not the whole dependency graph.
+  A follow-up starts from `review.md` under the host's review rules.
 - For an unresolved Telerik API question, use
   `telerik-winforms-component-guidance`. Do not delegate a lookup solely to
   re-prove facts already established by the restored metadata. If another

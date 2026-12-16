@@ -8,20 +8,22 @@ fixing breaking changes iteratively.
 1. **Load related skills** before starting each task — check the
    `<task_related_skills>` block from `start_task` and load the relevant
    skill SKILL.md files.
-2. **Work in small batches** — apply breaking-change fixes to a small set of
-   files, build, validate, then proceed.
-3. **Build frequently** — after every meaningful change, build the project and
-   analyze remaining errors. Do not accumulate large uncommitted changes.
-4. **Use MCP tools** — always prefer the Telerik MCP tools over manual code
-   changes. The tools have authoritative knowledge of Telerik APIs.
-5. **Do NOT decompile DLLs** — never try to load, decompile, or inspect Telerik
-   assemblies to extract API information. Use `telerik-wpf-assistant`
-   instead.
-6. **Preserve the flavor** — never add a package or DLL of the other
+2. **Work in small batches** — apply related fixes together and validate each
+   batch with `telerik-wpf-breaking-changes`.
+3. **Use Telerik evidence** — use MCP for breaking-change detection and
+   `telerik-wpf-component-guidance` for unresolved API questions. Never load,
+   decompile, or inspect Telerik assemblies to extract API information.
+4. **Preserve the flavor** — never add a package or DLL of the other
    Xaml/NoXaml flavor, and never offer a flavor switch
    (`telerik-wpf-xaml-flavor`).
-7. **Never change the target framework** — that belongs to the host's
+5. **Never change the target framework** — that belongs to the host's
    `dotnet-version-upgrade` / `dotnet-framework-version-upgrade` scenario.
+
+## Breakdown Hints
+
+There are no separate Breakdown Hints files for this scenario. Related changes
+in one service, or a view and its code-behind, with one validation scope are
+one unit; apply the host's decomposition gate if the task is broader.
 
 ## Task-Specific Execution Guidance
 
@@ -103,19 +105,19 @@ user defers, record it as an open item with its risk.
 
 ### Breaking Changes Tasks
 
-- Call `telerik-upgrade-assistant` with `projectPath` (the `.csproj` path)
-  and optionally `targetVersion`. `fromVersion` is auto-detected from the
-  project file when omitted.
-- The tool returns a report with findings grouped by file — code-behind and
-  `.xaml` — each showing: file path, line number, old API, new API, and
-  guidance. Present a concise summary rather than the raw report.
-- Apply fixes file-by-file or in small logical groups. Build after each batch.
-- When unsure about the correct replacement API, call
-  `telerik-wpf-assistant` with the specific component and usage question.
-- Also rely on build error messages, including XAML compile errors (`MC*`) —
-  they often indicate the correct API.
-- Re-run `telerik-upgrade-assistant` after the batches complete to confirm no
-  findings remain.
+- The detection task records the per-file findings and the project, original
+  source version, and confirmed target version. A fix task starts from those
+  findings, not a fresh project-wide analysis; follow the reuse and validation
+  rules in `telerik-wpf-breaking-changes`.
+- Preserve observed behavior, including resource lifetime and file formats.
+  An unused password setting, for example, is not permission to start
+  encrypting output. Record an existing defect separately from the API port.
+
+### Final Validation
+
+After all fix batches, run the final project-wide analysis defined in
+`telerik-wpf-breaking-changes`, plus the required build and tests. Do not
+treat a file-scoped check as a successful project or solution build.
 
 ### Application License Activation Tasks
 
@@ -184,8 +186,8 @@ the target framework.
 
 - If a build fails after changes, analyze the error messages first. Many
   breaking change errors include the new API signature in the message.
-- If stuck on a specific API change, call `telerik-wpf-assistant` with the
-  component name and describe the usage pattern.
+- If stuck on a specific API change, use the lookup order in
+  `telerik-wpf-component-guidance`.
 - If `telerik-upgrade-assistant` returns no findings but the build still fails
   with Telerik-related errors, the issue may be a namespace change, a removed
   assembly, a package of the wrong flavor, or a dependency conflict — check

@@ -102,8 +102,8 @@ Notes:
   workspace or solution root — do not search the file system. If it is wrong,
   the tool **elicits the correct path from the user**, so a best-effort value
   always beats omitting the call.
-- `fromVersion` is **auto-detected from the project file** when omitted; the tool
-  asks the user if detection fails.
+- `fromVersion` can be auto-detected before retargeting. After retargeting,
+  pass the recorded original version to avoid analyzing from the upgraded one.
 - `telerik_get_migration_plan`, `telerik_analyze_project`, and
   `telerik_convert_file` are **not** for this scenario — they belong to the
   Microsoft-controls migration workflow. Read `.csproj` facts directly instead.
@@ -259,6 +259,14 @@ Creates the upgrade task list from the detected additive concerns. Produces
 Executes tasks using MCP tools, validates with builds, and fixes breaking
 changes iteratively.
 
+If an executor wait times out, check `progress-details.md` for a pending
+review before treating it as stalled. An unchanged executor tool-call count
+does not mean its nested reviewer stopped. Follow the host's bounded wait
+rules without cancelling or duplicating a live review merely because of a
+timeout. After an interruption, reuse a completed `review.md` verdict only
+if its reviewed state matches the current change set and decisions.
+Otherwise carry its findings into the required review. Pending is not a verdict.
+
 ### Stage 4: Post-Completion
 
 **When entering this stage, load**: [post-completion.md](post-completion.md)
@@ -288,7 +296,7 @@ Microsoft controls.
 - Tool names above are the bare names exposed by the `telerik-winforms-upgrade-plugin`
   MCP; every host resolves them.
 - Do NOT try to load or decompile Telerik DLLs to extract API information.
-  Use `telerik_winforms_assistant` for component API questions instead.
+  Follow `telerik-winforms-component-guidance` for API questions.
 - Direct assembly references are a fully supported configuration. Do not
   frame them as legacy or deficient — the in-place retarget path must be as
   complete and well-supported as the NuGet path.

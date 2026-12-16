@@ -18,7 +18,7 @@ Skip any task whose additive concern was not flagged during assessment.
 | 6 | Detect breaking changes | Always | telerik-winforms-breaking-changes |
 | 7 | Fix breaking changes — **batched by file or feature area** | Findings > 0 | telerik-winforms-breaking-changes, telerik-winforms-component-guidance |
 | … | *(repeat task 7 per batch)* | | |
-| N | Build, validate, and run tests | Always | telerik-winforms-migration-verification |
+| N | Run final breaking-change analysis, build, and run tests | Always | telerik-winforms-breaking-changes, telerik-winforms-migration-verification |
 
 Task 4 applies on both branches: transitively via `Telerik.Licensing` on
 NuGet, or by verifying (not replacing) an existing Script Key /

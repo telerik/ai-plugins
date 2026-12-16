@@ -112,8 +112,8 @@ Notes:
   workspace or solution root — do not search the file system. If it is wrong,
   the tool **elicits the correct path from the user**, so a best-effort value
   always beats omitting the call.
-- `fromVersion` is **auto-detected from the project file** when omitted; the tool
-  asks the user if detection fails.
+- `fromVersion` can be auto-detected before retargeting. After retargeting,
+  pass the recorded original version to avoid analyzing from the upgraded one.
 - Read `.csproj` facts directly; the MCP tools are not a substitute for
   `telerik-wpf-reference-detection`.
 - These tools run **on the MCP server** and require an active Telerik license
@@ -271,6 +271,14 @@ Creates the upgrade task list from the detected additive concerns. Produces
 
 Executes tasks using MCP tools, validates with builds, and fixes breaking
 changes iteratively.
+
+If an executor wait times out, check `progress-details.md` for a pending
+review before treating it as stalled. An unchanged executor tool-call count
+does not mean its nested reviewer stopped. Follow the host's bounded wait
+rules without cancelling or duplicating a live review merely because of a
+timeout. After an interruption, reuse a completed `review.md` verdict only
+if its reviewed state matches the current change set and decisions.
+Otherwise carry its findings into the required review. Pending is not a verdict.
 
 ### Stage 4: Post-Completion
 

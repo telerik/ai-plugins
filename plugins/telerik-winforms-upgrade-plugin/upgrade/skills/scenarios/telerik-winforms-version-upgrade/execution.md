@@ -8,15 +8,17 @@ fixing breaking changes iteratively.
 1. **Load related skills** before starting each task — check the
    `<task_related_skills>` block from `start_task` and load the relevant
    skill SKILL.md files.
-2. **Work in small batches** — apply breaking-change fixes to a small set of
-   files, build, validate, then proceed.
-3. **Build frequently** — after every meaningful change, build the project and
-   analyze remaining errors. Do not accumulate large uncommitted changes.
-4. **Use MCP tools** — always prefer the Telerik MCP tools over manual code
-   changes. The tools have authoritative knowledge of Telerik APIs.
-5. **Do NOT decompile DLLs** — never try to load, decompile, or inspect Telerik
-   assemblies to extract API information. Use `telerik_winforms_assistant`
-   instead.
+2. **Work in small batches** — apply related fixes together and validate each
+   batch with `telerik-winforms-breaking-changes`.
+3. **Use Telerik evidence** — use MCP for breaking-change detection and
+   `telerik-winforms-component-guidance` for unresolved API questions. Never
+   load, decompile, or inspect Telerik assemblies to extract API information.
+
+## Breakdown Hints
+
+There are no separate Breakdown Hints files for this scenario. Related fixes
+in one service, or one form's Designer and code-behind, with one validation
+scope are one unit; apply the host's decomposition gate if the task is broader.
 
 ## Task-Specific Execution Guidance
 
@@ -77,18 +79,18 @@ one pass.
 
 ### Breaking Changes Tasks
 
-- Call `telerik_upgrade_assistant` with `projectPath` (the `.csproj` or
-  `.vbproj` path) and optionally `targetVersion`. `fromVersion` is auto-detected
-  from the project file when omitted.
-- The tool returns a report with findings grouped by file, each showing: file
-  path, line number, old API, new API, and guidance. Present a concise summary
-  rather than the raw report.
-- Apply fixes file-by-file or in small logical groups. Build after each batch.
-- When unsure about the correct replacement API, call
-  `telerik_winforms_assistant` with the specific component and usage question.
-- Also rely on build error messages — they often indicate the correct API.
-- Re-run `telerik_upgrade_assistant` after the batches complete to confirm no
-  findings remain.
+- The detection task records the per-file findings and the project, original
+  source version, and confirmed target version. A fix task starts from those
+  findings, not a fresh project-wide analysis; follow the reuse and validation
+  rules in `telerik-winforms-breaking-changes`.
+- Preserve observed behavior, including Designer initialization, event wiring,
+  and file formats. Record existing defects separately from the API port.
+
+### Final Validation
+
+After all fix batches, run the final project-wide analysis defined in
+`telerik-winforms-breaking-changes`, plus the required build and tests. Do not
+treat a file-scoped check as a successful project or solution build.
 
 ### Application License Activation Tasks
 
@@ -154,8 +156,8 @@ the target framework.
 
 - If a build fails after changes, analyze the error messages first. Many
   breaking change errors include the new API signature in the message.
-- If stuck on a specific API change, call `telerik_winforms_assistant` with the
-  component name and describe the usage pattern.
+- If stuck on a specific API change, use the lookup order in
+  `telerik-winforms-component-guidance`.
 - If `telerik_upgrade_assistant` returns no findings but the build still fails
   with Telerik-related errors, the issue may be a namespace change or a
   dependency conflict — check the project file references carefully.

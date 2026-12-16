@@ -81,6 +81,54 @@ for (const product of ['winforms', 'wpf']) {
     }
   });
 
+  const versionScenario = path.join(skills, 'scenarios', `telerik-${product}-version-upgrade`);
+  const readLazy = name => readSkill(path.join(skills, 'lazy', `telerik-${product}-${name}`, 'SKILL.md')).body;
+
+  test(`${product}: an executor timeout preserves an active review without accepting a stale verdict`, () => {
+    const handoff = readFileSync(path.join(extension, 'scopes', 'execution.md'), 'utf8');
+    assert.match(handoff, /Before TaskExecutor dispatches[\s\S]*`progress-details\.md`[\s\S]*Review: pending[\s\S]*reviewer ID/);
+    assert.match(handoff, /Without Git, before editing[\s\S]*task-local originals/);
+    if (product === 'winforms') {
+      assert.match(handoff, /converter modifies, use its `\.bak` files from this conversion/);
+    }
+
+    const lifecycle = readSkill(path.join(versionScenario, 'SKILL.md')).body;
+    assert.match(lifecycle, /times out,[\s\S]*`progress-details\.md` for a pending[\s\S]*without cancelling or duplicating a live review/);
+    assert.match(lifecycle, /reuse a completed `review\.md` verdict only\s+if its reviewed state matches the current change set and decisions/);
+  });
+
+  test(`${product}: file fixes reuse matching findings and still validate the final project`, () => {
+    const execution = readFileSync(path.join(versionScenario, 'execution.md'), 'utf8');
+    assert.match(execution, /A fix task starts from those\s+findings, not a fresh project-wide analysis/);
+    assert.match(execution, /### Final Validation[\s\S]*final project-wide analysis[\s\S]*required build and tests/);
+    const planning = readFileSync(path.join(versionScenario, 'planning.md'), 'utf8');
+    assert.ok(planning.split(/\r?\n/).some(line =>
+      line.startsWith('| N |') && line.includes(`telerik-${product}-breaking-changes`)));
+
+    const breaking = readLazy('breaking-changes');
+    assert.match(breaking, /\*\*Fix:\*\* reuse the detection task's findings[\s\S]*in-scope source and relevant reference inputs\s+still match/);
+    assert.match(breaking, /\*\*Final validation:\*\* run one project-wide analysis per supported project/);
+    assert.match(breaking, /After retargeting, pass the recorded original\s+`fromVersion` explicitly/);
+    assert.match(breaking, /later-task error[\s\S]*focused compile or test[\s\S]*final build must still pass/);
+    if (product === 'winforms') {
+      assert.match(breaking, /`projectPath`[\s\S]*`\.csproj` \*\*or `\.vbproj`\*\*/);
+    }
+  });
+
+  test(`${product}: Document Processing lookups use resolved package docs without assuming runtime compatibility`, () => {
+    const guidance = readLazy('component-guidance');
+    assert.match(guidance, /Document Processing APIs[\s\S]*installed XML API documentation for the resolved\s+package version and TFM/);
+    const assistant = product === 'winforms' ? 'WinForms' : 'WPF';
+    assert.match(guidance, new RegExp(`not the\\s+${assistant}\\s+component assistant`));
+    assert.match(guidance, /empty or\s+unsupported, switch to installed XML and official docs/);
+    if (product === 'winforms') {
+      assert.match(guidance, /converter `itemsToReview`, keep the playbook's required sequential\s+per-item calls/);
+    }
+
+    const breaking = readLazy('breaking-changes');
+    assert.match(breaking, /behavior-sensitive changes, use a focused runtime check[\s\S]*signatures and analyzer results\s+do not prove compatibility/);
+  });
+
   const versionExtension = path.join(skills, 'extensions',
     product === 'winforms' ? 'telerik-for-dotnet-version-upgrade' : 'telerik-wpf-for-dotnet-version-upgrade');
   const readScope = scope => readFileSync(path.join(versionExtension, 'scopes', `${scope}.md`), 'utf8');

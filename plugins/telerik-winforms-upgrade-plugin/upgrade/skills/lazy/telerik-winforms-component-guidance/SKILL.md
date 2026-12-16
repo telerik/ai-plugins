@@ -13,8 +13,11 @@ metadata:
 
 # Telerik WinForms Component Guidance
 
-Use the `telerik_winforms_assistant` MCP tool for authoritative answers about
-Telerik UI for WinForms component APIs, usage patterns, and configuration.
+Use the `telerik_winforms_assistant` MCP tool for Telerik UI for WinForms
+component APIs, usage patterns, and configuration. For Document Processing APIs
+(such as Zip), start with the installed XML API documentation for the resolved
+package version and TFM and the official docs for that library, not the
+WinForms component assistant. XML signatures do not establish runtime behavior.
 
 ## When to Use
 
@@ -53,22 +56,22 @@ Include:
   `itemsToReview` and uncertain Telerik APIs exposed by build errors.
 - **Do NOT use for breaking changes detection** — use `telerik_upgrade_assistant`
   to analyze projects for breaking changes.
-- **Do NOT use as a substitute for building** — always build and validate after
-  applying changes, even if the tool confirms the API is correct.
+- **Do NOT use as a substitute for validation** — follow the caller's build
+  and validation requirements even after confirming the API.
 
 ## Tips
 
 - The tool has authoritative knowledge of Telerik APIs — prefer its responses
   over general training data, which may be outdated.
-- For complex scenarios, break the question into smaller, focused queries
-  (one component/feature per call).
 - Include the installed Telerik version, failing statement/diagnostic, and
   required behavior. Ask for the exact member, event delegate, or replacement
   statement, not a general component tutorial.
-- Use one focused call per unresolved API question, with at most one
-  clarification if it does not answer the question. Reuse an answer for the
-  same API/version/usage; keep conversion review entries individually recorded
-  and respect the playbook's sequential per-item calls.
+- Outside converter review, use one focused call for related unknowns in a
+  component. Clarify at most once if the response leaves a specific ambiguity.
+  If it is empty or unsupported, switch to installed XML and official docs;
+  do not rephrase the same query. Reuse evidence for the same API/version/usage.
+- For converter `itemsToReview`, keep the playbook's required sequential
+  per-item calls and record each decision separately.
 - If still unconfirmed, record the exact unresolved question and tool response.
   Do not guess, rephrase skill searches indefinitely, load/decompile Telerik
   DLLs, or start a dependency-wide investigation to answer one member question.

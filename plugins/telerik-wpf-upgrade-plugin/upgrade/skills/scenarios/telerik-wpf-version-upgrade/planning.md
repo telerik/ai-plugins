@@ -20,7 +20,7 @@ Skip any task whose additive concern was not flagged during assessment.
 | 7 | Detect breaking changes | Always | telerik-wpf-breaking-changes |
 | 8 | Fix breaking changes — **batched by file or feature area** | Findings > 0 | telerik-wpf-breaking-changes, telerik-wpf-component-guidance |
 | … | *(repeat task 8 per batch)* | | |
-| N | Build, validate, and run tests | Always | telerik-wpf-migration-verification |
+| N | Run final breaking-change analysis, build, and run tests | Always | telerik-wpf-breaking-changes, telerik-wpf-migration-verification |
 
 Task 0 is a blocker task, not a code change: list the conflicting references
 and get an explicit decision from the user. Do not choose a flavor, and do
