@@ -80,9 +80,7 @@ path_notes:
         The MCP server entry exists in settings but has no Start button or
         shows "not available." Config file format or path issue, or license.
     ai_coding_assistant_deprecated_migration: >
-        Developer refers to an "AI Coding Assistant" tool handle. Kendo UI for
-        Vue never shipped an AI Coding Assistant; the AI tools launched directly
-        as the Agentic UI Generator (#kendo_ui_generator). Point the developer
+        Kendo UI for Vue never shipped an AI Coding Assistant; point the developer
         to @progress/kendo-vue-mcp and the Vue tool handles.
 ```
 
@@ -309,17 +307,10 @@ Kendo UI for Vue has no AI Coding Assistant to migrate from. The Kendo UI for Vu
 migration:
     old_tool_handle: none for Kendo UI for Vue
     new_tool_handle: '#kendo_ui_generator'
-    what_changed:
-        - Not applicable — the Agentic UI Generator is the first and only Kendo UI for Vue AI tool line.
-        - The Agentic UI Generator coordinates specialist assistants (Component, Layout, Styling, Icon, Accessibility, Upgrade) through an orchestrator.
     what_to_do:
-        - If the developer cites an AI Coding Assistant handle, they are following another product's documentation or using another product's MCP package.
+        - If the developer cites an AI Coding Assistant handle, they are following another product's documentation or package.
         - Confirm mcp.json uses @progress/kendo-vue-mcp@latest.
         - Use '#kendo_ui_generator' (standalone server) or the kendo-vue-ui-generator skill (plugin mode).
-    common_symptom: >
-        Developer says "AI Coding Assistant stopped working" in a Vue project — they
-        are using a handle that never existed for Kendo UI for Vue. The fix is the
-        Vue package and the Vue tool handles.
 ```
 
 ---
@@ -396,13 +387,9 @@ and the full error message.
 ### AI Coding Assistant deprecated
 
 ```text
-Kendo UI for Vue does not have an AI Coding Assistant — its AI tools launched directly as
-the Agentic UI Generator (#kendo_ui_generator).
-
-To use it:
-  1. Ensure @progress/kendo-vue-mcp@latest is in your mcp.json (or install the kendo-vue-plugin)
-  2. Use #kendo_ui_generator or a specialist assistant such as #kendo_component_assistant
-     (in plugin mode, use the kendo-vue-ui-generator skill instead of #kendo_ui_generator)
+Kendo UI for Vue has no AI Coding Assistant — its AI tools launched directly as the Agentic UI
+Generator (#kendo_ui_generator). Ensure @progress/kendo-vue-mcp@latest is in your mcp.json (in
+plugin mode, use the kendo-vue-ui-generator skill), then try #kendo_component_assistant.
 ```
 
 ### Trial expired
