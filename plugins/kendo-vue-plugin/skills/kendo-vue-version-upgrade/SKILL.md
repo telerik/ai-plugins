@@ -18,6 +18,7 @@ This skill does not replace release notes, migration guides, or the official bre
 - `references/breaking-changes-by-version.md` — Per-version summaries of breaking changes, rendering changes, and codemods for v8 through v11. Read when the developer asks about a specific version or a specific version-to-version upgrade path.
 - `references/version-history-map.md` — Major-version timeline (v3 through v11) with release dates, framework milestones, and theme lines. Read when placing a project's version on the timeline.
 - `references/response-templates.md` — Ready-made response text for common upgrade scenarios.
+- `references/migration-tooling-and-pitfalls.md` — Extra upgrade pitfalls, Upgrade Assistant tool inputs, and the v10→v11 codemod-list discrepancy. Read when an upgrade fails or when invoking the Upgrade Assistant.
 
 ---
 
@@ -31,7 +32,6 @@ This skill covers:
 - Recommending safe upgrade paths (consecutive majors vs. version skipping)
 - Flagging the Vue 2 end of support and the Vue Wrappers end of support as gating factors
 - Flagging common upgrade pitfalls that lead to support tickets
-- Explaining license implications of upgrading (perpetual coverage windows, TKL102)
 - Bridging to the Kendo CLI and the Upgrade Assistant MCP tool for execution once the decision is made
 
 This skill does not cover:
@@ -120,37 +120,18 @@ theme_compatibility_rules:
     cdn_rule: >
         If using a CDN link for themes, pin the theme version explicitly.
 
-theme_milestones:
-    themes_v14:
-        paired_with: Kendo UI for Vue v9.0.0+
-        change: >
-            The v9.0.0 breaking-changes article notes that the themes moved from the
-            13.x to the 14.x line and the docs use the Meridian theme
-            (@progress/kendo-theme-meridian).
-    themes_v13:
-        paired_with: Kendo UI for Vue v8.0.0 – v8.3.0
-        change: >
-            Paired with the v8.0.0 removal of appearance defaults. Components no longer
-            render the size/rounded/fillMode/themeColor classes unless set, and some
-            combined classes changed (for example the Badge renders k-badge-<themeColor>
-            instead of k-badge-<fillMode>-<themeColor>). See Rendering Changes in 8.0.0.
-    themes_v8:
-        paired_with: Kendo UI for Vue v5.0.0
-        change: >
-            v5.0.0 is no longer compatible with Kendo Themes v7. Starting with Kendo
-            Themes v8.0.0, the new Color System is enabled by default.
-
-    practical_impact: >
-        A developer upgrading Kendo UI for Vue from v7 to v11 is also crossing from
-        themes ^12 to ^14. Theme and rendering changes are SEPARATE from the API
-        breaking changes and must be reviewed independently.
+theme_practical_impact: >
+    A developer upgrading Kendo UI for Vue from v7 to v11 is also crossing from
+    themes ^12 to ^14. Theme and rendering changes are SEPARATE from the API
+    breaking changes and must be reviewed independently. Per-line theme history
+    is in references/migration-tooling-and-pitfalls.md.
 ```
 
 ---
 
 ## Version History Map
 
-The major-version timeline is in `references/version-history-map.md`. Read it when you need release dates or framework milestones, then consult `references/breaking-changes-by-version.md` for the specific changes.
+The major-version timeline is in `references/version-history-map.md`. Read it when you need release dates or framework milestones, then consult `references/breaking-changes-by-version.md` for the specific changes. Rendering changes are listed separately: https://www.telerik.com/kendo-vue-ui/components/updates/rendering-changes
 
 ```yaml
 breaking_change_versions:
@@ -180,10 +161,6 @@ upgrade_decision:
             not migrated by the Kendo CLI codemods.
 
     2_why_upgrade:
-        questions:
-            - What motivates the upgrade? (new feature, bug fix, security, policy, theme)
-            - Is there a specific component fix or feature in the target version?
-            - Is the team being asked to stay current for compliance or support reasons?
         guidance: >
             If the motivation is a specific bug fix available in a patch or minor,
             upgrade within the current major first — that's zero-risk under semver.
@@ -211,14 +188,10 @@ upgrade_decision:
             exportAsPdf(), Badge position, Menu/ContextMenu, and TreeView custom items.
 
     5_license_implications:
-        questions:
-            - Does the developer have a perpetual license?
-            - If so, what is the coverage window?
         guidance: >
-            A product version released outside the validity period of a perpetual
-            license triggers TKL102 ('Your perpetual license is invalid.'). The
-            developer must renew and install a new key, or stay on a covered
-            version. Route to kendo-vue-product-licensing if TKL102 appears.
+            A version released outside a perpetual license's validity period triggers
+            TKL102. The developer must renew, or stay on a covered version. Route to
+            kendo-vue-product-licensing if TKL102 appears.
 
     6_recommend_path:
         output: >
@@ -306,10 +279,7 @@ kendo_migrate:
         - Installs the updates and runs the codemods for the versions from --from up to the installed version
         - Codemods that update code rename/remove props, update imports, and change prop values
         - Instruction-only codemods flag affected files and print manual migration instructions (only with --ai-mode)
-    files_scanned:
-        - '.vue single-file components — template, script, and style blocks'
-        - '.ts and .js files (also .tsx and .jsx)'
-        - '.css, .scss, .sass, and .less stylesheets'
+    files_scanned: '.vue (template, script, style), .ts/.js/.tsx/.jsx, and .css/.scss/.sass/.less files'
     not_analyzed: >
         Dynamic template bindings (v-bind="obj", :[name]), lang="pug" templates,
         and components registered globally with app.component() are not analyzed.
@@ -319,10 +289,6 @@ kendo_migrate:
         v8_to_v9: Buttons, Common, Conversational UI, Data Tools, Date Inputs, Dialogs, Dropdowns, Grid, Indicators, Inputs, Layout, ListBox, Notification, Popup, Scheduler, TreeList
         v9_to_v10: Scheduler
         v10_to_v11: Dropdowns, Grid, Indicators, Layout, Scheduler, TreeView
-    note_v10_to_v11: >
-        The available-codemods article lists Dropdowns, Grid, Indicators, Layout,
-        Scheduler, and TreeView; the summary table in assisted-migration lists only
-        Grid, Layout, and Scheduler. Prefer the per-package list.
     note_instruction_only: >
         Most v8–v11 codemods are instruction-only, so --ai-mode is required to see
         their instructions. --ai-mode also applies code-updating codemods without a
@@ -366,24 +332,9 @@ To target a specific package instead of the entire project:
 #kendo_upgrade_assistant Upgrade @progress/kendo-vue-grid from v10 to v11
 ```
 
-The tool behind the handle takes these inputs:
+Inputs: `workingDirectory` (required, absolute project root), `packageNames` (optional; runs codemods only for those already-installed packages), `skipInstall` (optional; run codemods only).
 
-```
-kendo_upgrade_assistant({
-    workingDirectory: "<absolute path to the project root>",
-    packageNames: ["@progress/kendo-vue-grid"],   // optional
-    skipInstall: true | false,                   // optional
-})
-```
-
-- `workingDirectory` — absolute path to the project root (required).
-- `packageNames` — array of `@progress/kendo-vue-*` packages to run codemods for. When set, installation is skipped and only codemods run, so the packages must already be installed at the target version. Omit to process all installed Kendo UI packages.
-- `skipInstall` — `true` to skip package installation and only run codemods (use after installing the target version manually).
-
-The tool runs `kendo migrate [packageNames] --codemods --force --ai-mode` (adding `--no-install` when `skipInstall` is `true` or `packageNames` is set). It does not pass `--from` or `--to`:
-- Without `packageNames` and `skipInstall`, it updates the installed Kendo UI packages to their latest versions.
-- To stop at a specific major (consecutive-major migration), first set all `@progress/kendo-vue-*` versions in `package.json` to the target version, run `npm install`, then call the tool with `skipInstall: true`.
-- Because `--from` is not passed, instructions from older migrations may be reported again; ignore those already completed.
+The tool runs `kendo migrate [packageNames] --codemods --force --ai-mode` without `--from` or `--to`, so it updates to the latest versions and may re-report instructions from completed migrations. To stop at a specific major, set all `@progress/kendo-vue-*` versions in `package.json` to the target, run `npm install`, then call the tool with `skipInstall: true`.
 
 After the assistant runs:
 1. Review the changes applied to `.vue`, `.ts`, `.js`, and stylesheet files.
@@ -475,30 +426,10 @@ pitfalls:
             many values only as string literals.
         resolution: Search those places manually for the props and values named in the codemod output.
 
-    vue2_project:
-        symptom: A current Kendo UI for Vue version fails to install or run in a Vue 2 project.
-        cause: Vue 2 support ended in November 2024 (v6.0.0 lists it as a breaking change).
-        resolution: Migrate the project to Vue 3 first, or stay on a version released before the deprecation.
-
-    perpetual_license_version_wall:
-        symptom: TKL102 'Your perpetual license is invalid.' after upgrading.
-        cause: The product version was released outside the validity period of the perpetual license.
-        resolution: Renew and install a new license key, or downgrade to a covered version. Route to kendo-vue-product-licensing.
-
     mixed_versions:
         symptom: Peer dependency warnings, runtime errors, missing props, broken renders.
         cause: Some @progress/kendo-vue-* packages on one major, others on another.
         resolution: Align all packages. Run 'npx npm-check-updates --upgrade --filter "/@progress/kendo-vue.*/"'.
-
-    skipped_version_compound_errors:
-        symptom: Multiple unrelated errors after a multi-major jump.
-        cause: Developer upgraded several majors at once, compounding breaking and rendering changes.
-        resolution: Roll back and upgrade one major at a time, using 'kendo migrate --from' or the Upgrade Assistant at each boundary.
-
-    rendering_changes_not_checked:
-        symptom: Subtle visual or test differences after upgrade despite no API errors.
-        cause: Rendering changes are documented separately from breaking changes.
-        resolution: Check https://www.telerik.com/kendo-vue-ui/components/updates/rendering-changes for the target version.
 ```
 
 ---
@@ -523,7 +454,6 @@ stay_in_this_skill_when:
     - Developer asks how to approach a multi-version jump
     - Developer reports errors after an upgrade and needs to understand what changed
     - Developer asks about the Kendo CLI migrate command or the Upgrade Assistant MCP tool
-    - Developer asks about safe upgrade paths
     - Developer asks about theme compatibility for a specific Kendo UI for Vue version
     - Developer asks how Vue 2 or Vue Wrappers end of support affects upgrading
 ```
@@ -556,8 +486,6 @@ avoid:
     - Listing all breaking changes from all versions when the developer only needs one boundary.
     - Running or suggesting 'npm update' when a major version boundary is involved.
     - Treating TKL102 as a setup bug — it is a license coverage boundary.
-    - Suggesting the developer suppress TypeScript or vue-tsc errors caused by API changes rather than fixing them.
-    - Providing upgrade guidance without confirming the developer's current version first.
     - Recommending the Upgrade Assistant MCP tool to a perpetual license holder (it's entitlement-gated).
     - Claiming codemods covered everything without checking dynamic bindings, pug templates, and global components.
     - Copying breaking changes from other Kendo product lines into Kendo UI for Vue advice.
