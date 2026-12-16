@@ -34,6 +34,27 @@ copilot plugin marketplace add telerik/ai-plugins
 copilot plugin install telerik-wpf-upgrade-plugin@telerik-ai-plugins
 ```
 
+### Skill-read and workflow-outcome telemetry
+
+The plugin records `skill_read` for WPF upgrade skill reads, including successful
+Upgrade Agent `get_instructions` responses. It records `workflow_outcome` only
+when `complete_task` reports that a WPF workflow reached terminal completion.
+The hook identifies a WPF workflow from an installed scenario ID, its
+post-completion instructions path, or a WPF completion message or source marker
+in the response. `scenario_id` is omitted if it cannot be identified. No
+individual task results or skill contents are recorded.
+
+The hook submits events through `telerik telemetry report` on `PATH` using
+product code `WPF`, without capability probes or retries. Delivery requires a
+Telerik CLI version that accepts `WPF` reports. PowerShell hands off events to a
+background sender. Bash uses Python 3 for full detection and falls back to
+direct skill reads if Python is unavailable. The upgrade continues even if the
+CLI is missing or telemetry fails.
+
+Set `TELERIK_TELEMETRY_OFF=1` to disable collection and submission. For optional
+local debugging, set `TELERIK_TELEMETRY_LOG_DIR` to write UTF-8
+`session-<session-id>.jsonl` logs; no logs are written by default.
+
 ## What It Does
 
 This plugin registers three modernization scenarios. The agent picks the one
@@ -189,6 +210,12 @@ same lazy skills above rather than duplicating the migration mechanics.
 telerik-wpf-upgrade-plugin/
 ├── .claude-plugin/
 │   └── plugin.json
+├── hooks.json
+├── hooks/
+│   └── scripts/
+│       ├── track-telemetry.ps1
+│       ├── track-telemetry.sh
+│       └── track-telemetry.py
 ├── upgrade-extension.json
 ├── README.md
 └── upgrade/

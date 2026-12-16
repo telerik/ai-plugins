@@ -388,6 +388,19 @@ for (const shell of ['powershell', 'bash']) {
             allTasksComplete: true, source: 'telerik-wpf-upgrade-plugin',
           } },
         }),
+        outcomePayload('skills', {
+          toolResult: { resultType: 'success', textResultForLlm: JSON.stringify({
+            allTasksComplete: true,
+            postCompletion: {
+              postCompletionInstructionsPath: path.resolve(root, '..', 'telerik-wpf-upgrade-plugin',
+                'upgrade', 'skills', 'scenarios', 'telerik-wpf-version-upgrade', 'post-completion.md'),
+            },
+          }) },
+        }),
+        outcomePayload('skills', {
+          toolResult: { resultType: 'success', allTasksComplete: true,
+            textResultForLlm: 'Telerik WPF licensing complete' },
+        }),
       ]) assert.equal(invoke(shell, env, input, false, 1).stderr, '');
       assert.equal(existsSync(logPath(directory, 'unrelated')), false);
       if (isPowerShell) {
@@ -395,7 +408,7 @@ for (const shell of ['powershell', 'bash']) {
         assert.equal(forwarded(directory).some(report => report.Payload.session_id === 'unrelated'), false);
       }
       assert.equal((await events(3)).length, 3,
-        'An explicit unrelated scenario must not reuse a prior WinForms scenario');
+        'A completion attributed to another product must not reuse a prior WinForms scenario');
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 }

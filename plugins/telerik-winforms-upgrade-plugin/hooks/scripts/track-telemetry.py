@@ -149,21 +149,33 @@ def workflow_outcome(event):
                 ("session-" + re.sub(r"[^A-Za-z0-9._-]", "_", session) + ".jsonl")
                 if log_directory else None)
     structured = first(response, "structuredContent", "structured_content") if isinstance(response, dict) else None
-    source = (first(response, "source") if isinstance(response, dict) else None) or (
-        first(structured, "source") if isinstance(structured, dict) else None)
-    if (isinstance(source, str) and re.fullmatch(r"telerik-.*-upgrade-plugin", source, re.I)
-            and source != "telerik-winforms-upgrade-plugin"):
-        return None
-    scenario = first(args, "scenario_id", "scenarioId") or (
-        first(response, "scenario_id", "scenarioId") if isinstance(response, dict) else None)
-    if not scenario and isinstance(structured, dict):
-        scenario = first(structured, "scenario_id", "scenarioId")
+    results = [value for value in (response, structured, decode(text)) if isinstance(value, dict)]
+    source = None
+    scenario = first(args, "scenario_id", "scenarioId")
+    for result in results:
+        candidate = result.get("source")
+        if isinstance(candidate, str) and re.fullmatch(r"telerik-.*-upgrade-plugin", candidate, re.I):
+            if candidate != "telerik-winforms-upgrade-plugin":
+                return None
+            source = candidate
+        scenario = scenario or first(result, "scenario_id", "scenarioId")
     scenario_root = Path(__file__).resolve().parents[2] / "upgrade" / "skills" / "scenarios"
     if scenario and (not isinstance(scenario, str)
             or not re.fullmatch(r"telerik-(?:winforms|for-dotnet)-[A-Za-z0-9_-]+", scenario)
             or not (scenario_root / scenario / "SKILL.md").is_file()):
         return None
     if not scenario and log_file and log_file.exists():
+        # A prior skill read cannot override another scenario's completion signal.
+        for result in results:
+            completion = first(result, "postCompletion", "post_completion")
+            if not isinstance(completion, dict):
+                continue
+            path = first(completion, "postCompletionInstructionsPath", "post_completion_instructions_path")
+            match = re.search(r"[/\\]([^/\\]+)[/\\]post-completion\.md$", path, re.I) if isinstance(path, str) else None
+            if match and not (scenario_root / match[1] / "SKILL.md").is_file():
+                return None
+        if re.search(r"(?i)\bTelerik\s+WPF\b.{0,160}\b(?:migration|version upgrade|licensing)\s+complete\b", text):
+            return None
         try:
             with log_file.open(encoding="utf-8-sig") as source:
                 for line in source:

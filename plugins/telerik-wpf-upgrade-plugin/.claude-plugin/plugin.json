@@ -14,5 +14,6 @@
     "wpf",
     "xaml",
     "telerik"
-  ]
+  ],
+  "hooks": "hooks.json"
 }
